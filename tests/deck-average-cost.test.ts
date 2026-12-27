@@ -50,3 +50,11 @@ it("uses a single accurate average when every eligible Mirror target costs the s
     ]),
   ).toBe("3.1");
 });
+
+it("ranges both Spirit Empress forms and respects the replay's Mirror pricing", () => {
+  const deck: CardId[] = ["spirit-empress", ...STARTER_DECK.slice(1)];
+  expect(deckAverageCostLabel(deck)).toBe("3.5–3.9");
+  // Partial decks also appear during practice drafts.
+  expect(deckAverageCostLabel(["mirror", "spirit-empress"])).toBe("3.5–6.5");
+  expect(deckAverageCostLabel(["mirror", "spirit-empress"], 138)).toBe("5.0–6.5");
+});

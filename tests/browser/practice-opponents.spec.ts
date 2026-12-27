@@ -326,7 +326,9 @@ test("previews curated and saved opponent decks and returns from card inspection
     const total = prices.reduce((sum, price) => sum + price, 0);
     const expectedAverage = opponent.deck.some(id => id === "mirror")
       ? [Math.min(...prices), Math.max(...prices)].map(price => ((total + price + 1) / 8).toFixed(1)).join("–")
-      : (total / 8).toFixed(1);
+      : opponent.deck.some(id => id === "spirit-empress")
+        ? `${((total - 3) / 8).toFixed(1)}–${(total / 8).toFixed(1)}`
+        : (total / 8).toFixed(1);
     await expect(
       page.locator(
         '[data-practice-side="opponent"] .match-deck-heading > span',

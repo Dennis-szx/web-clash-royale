@@ -155,6 +155,21 @@
   gap: 6px;
 }
 #find-card svg { height: 16px; }
+#cancel-replacement {
+  min-height: 44px;
+  flex: none;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid #7398c4;
+  color: white;
+  background: #213e64;
+  font-size: 12px;
+  margin-right: auto;
+}
+@media (max-width: 399px) {
+  .builder-footer #find-card { padding-inline: 6px; font-size: 11px; }
+  #cancel-replacement { padding-inline: 6px; }
+}
 @media (min-width: 721px) and (min-height: 541px) {
   .modal:is([data-view="deck"], :has(> .card-detail-footer)) {
     scroll-padding-bottom: 78px;
@@ -387,7 +402,7 @@ body:not(.in-battle) .modal[data-view="deck"] {
 .builder-controls .collection-label { justify-content: space-between; }
 #card-filter { min-height: 44px; padding: 6px 14px; font-size: 13px; }
 #card-filter.active { color: #ffe280; background: #31547e; }
-.collection-grid .sort-label {
+.collection-grid .collection-price, .collection-grid .sort-label {
   display: block;
   text-align: center;
   font-size: 11px;

@@ -5,6 +5,8 @@ import { isChampion } from "../game/champions";
 import collection from "../game/apk-collection.json" with { type: "json" };
 import { CARDS } from "../game/cards";
 import type { Card } from "../game/cards";
+import { GROUND_EMPRESS_COST } from "../game/deployment";
+import { hasVariableCost } from "./deck-average-cost";
 
 export type CollectionOrder =
   "arena" | "level" | "hero" | "evolution" | "collection" | "cost-asc" | "cost-desc" | "name" | "rarity" | "rarity-desc";
@@ -40,8 +42,16 @@ export interface CollectionQuery {
   gold: number;
   search: string;
   kind: CollectionKind;
-  cost: number | "all";
+  cost: number | "all" | "variable";
   order: CollectionOrder;
+}
+
+function matchesCost(card: Card, cost: CollectionQuery["cost"]) {
+  if (cost === "all") return true;
+  if (cost === "variable") return hasVariableCost(card.id);
+  // Mirror's stored cost is a surcharge. Spirit Empress has two playable prices.
+  if (card.id === "mirror") return false;
+  return card.cost === cost || (card.id === "spirit-empress" && cost === GROUND_EMPRESS_COST);
 }
 
 // Treat plain-name typing and the punctuation on native card names alike.
@@ -81,7 +91,7 @@ export function collectionCards({
   const matches = CARDS.filter(
     (card) =>
       (kind === "all" || card.kind === kind) &&
-      (cost === "all" || card.cost === cost) &&
+      matchesCost(card, cost) &&
       (query === "" || SEARCHABLE_NAMES.get(card.id)!.includes(query)) &&
       (!filters?.rarities.size || filters.rarities.has(card.rarity)) &&
       (!traits?.has("hero") || heroOrChampion(card)) &&

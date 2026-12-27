@@ -147,3 +147,95 @@ test("tower spending updates upgrade results without losing the builder", async 
   await page.locator("#clear-collection-filters").click();
   await expect(page.locator("#copies-knight")).toHaveAttribute("data-ready", "false");
 });
+
+test("a search jumps to matches and the keyboard follows the filtered grid after rotation", async ({page}) => {
+  const search = page.locator("#card-search");
+  const cards = page.locator("[data-collection]");
+  const cost = page.locator("#collection-cost");
+  await cost.selectOption("1");
+  await expect(page.locator('[data-collection="mirror"]')).toHaveCount(0);
+  await cost.selectOption("variable");
+  await expect(cards).toHaveCount(2);
+  await expect(page.locator('[data-collection="mirror"]')).toHaveAttribute("data-card-cost", "?");
+  await expect(page.locator('[data-collection="spirit-empress"]')).toHaveAccessibleName(/3 or 6 elixir/);
+  await search.fill("fire");
+  await search.press("Enter");
+  await expect(page.locator("#clear-collection-filters")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(search).toBeFocused();
+  await search.fill("goblin");
+  await search.press("ArrowDown");
+  await expect(cards.first()).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await expect(cards.nth(5)).toBeFocused();
+  await page.setViewportSize({width: 1024, height: 768});
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowDown");
+  await expect(cards.nth(12)).toBeFocused();
+  await expect(cards.nth(12)).toBeInViewport();
+  await page.keyboard.press("Home");
+  await expect(cards.first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("goblin");
+});
+
+test("cancel replacement in the collection keeps the search, scroll, artwork and saved deck", async ({page}, info) => {
+  const saved = () => page.evaluate(key => localStorage.getItem(key), key);
+  const before = await saved();
+  const slot = page.locator('[data-edit-slot="0"]');
+  const cancel = page.getByRole("button", {name: "Cancel replacement"});
+  await slot.click();
+  await page.locator("#find-card").click();
+  const search = page.locator("#card-search");
+  await search.fill("goblin");
+  await search.press("Enter");
+  await expect(page.locator("[data-collection]:not(.in-deck)").first()).toBeFocused();
+  await page.keyboard.press("End");
+  const last = page.locator("[data-collection]").last();
+  await expect(last).toBeFocused();
+  const card = await last.elementHandle();
+  const top = (await last.boundingBox())!.y;
+  await expect(cancel).toBeInViewport({ratio: 1});
+  await page.screenshot({path: info.outputPath("cancel-replacement.png")});
+  // Tap the pinned control directly. Locator clicks pre-scroll its parent.
+  const {x, y, width, height} = (await cancel.boundingBox())!;
+  expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+  if (info.project.use.hasTouch) await page.touchscreen.tap(x + width / 2, y + height / 2);
+  else await page.mouse.click(x + width / 2, y + height / 2);
+  await expect(cancel).toBeHidden();
+  await expect(slot).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#find-card")).toBeFocused();
+  await expect(search).toHaveValue("goblin");
+  await expect(page.locator("#collection-grid")).toHaveAttribute("data-collection-mode", "inspect");
+  expect(await card!.evaluate(el => el.isConnected)).toBe(true);
+  expect((await last.boundingBox())!.y).toBeCloseTo(top, 0);
+  await last.click();
+  await expect(page.locator("#card-back")).toBeVisible();
+  expect(await saved()).toBe(before);
+});
+
+
+test("variable prices stay consistent between filters, replacements and the deck curve", async ({page}, info) => {
+  const cost = page.locator("#collection-cost");
+  const empress = page.locator('[data-collection="spirit-empress"]');
+  for (const value of ["3", "6", "variable"]) {
+    await cost.selectOption(value);
+    await expect(empress).toBeVisible();
+  }
+  await page.locator('[data-edit-slot="0"]').click();
+  await empress.click();
+  await expect(page.locator(".builder-top")).toContainText("3.5–3.9 average");
+  await page.locator('[data-edit-slot="1"]').click();
+  await page.locator('[data-collection="mirror"]').click();
+  await expect(page.locator(".builder-top")).toContainText("3.5–4.4 average");
+  await page.locator("#deck-elixir-curve summary").click();
+  const curve = page.locator("#deck-elixir-curve");
+  await expect(curve.locator('[data-deck-cost="variable"]')).toHaveAttribute("data-card-count", "2");
+  await expect(curve).toContainText("Spirit Empress costs 3 or 6");
+  await expect(curve).toContainText("Mirror costs one more");
+  await expect(cost).toHaveValue("variable");
+  await curve.scrollIntoViewIfNeeded();
+  await page.screenshot({path: info.outputPath("variable-curve.png")});
+});

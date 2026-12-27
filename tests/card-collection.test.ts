@@ -32,6 +32,15 @@ describe("card collection browsing", () => {
     expect(ids({ kind: "troop", cost: 4, search: "fire" })).toEqual([]);
     expect(ids({ kind: "building", cost: 9 })).toEqual([]);
   });
+  it("filters Mirror by variable cost instead of its one-elixir surcharge", () => {
+    expect(ids({ cost: 1 })).toContain("ice-spirit");
+    expect(ids({ cost: 1 })).not.toContain("mirror");
+    expect(ids({ cost: "variable", kind: "spell" })).toEqual(["mirror"]);
+    expect(ids({ cost: "variable", kind: "troop" })).toEqual(["spirit-empress"]);
+    expect(ids({ cost: 3 })).toContain("spirit-empress");
+    expect(ids({ cost: 6 })).toContain("spirit-empress");
+    expect(ids({ cost: 5 })).not.toContain("spirit-empress");
+  });
   it("sorts equal-cost cards by name in both elixir directions", () => {
     const names = CARDS.filter(
       (card) => card.kind === "troop" && card.cost === 4,

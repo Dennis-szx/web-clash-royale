@@ -40,7 +40,7 @@ import {
 } from "./game/progression";
 import { abilities, abilityCharges, exceedsChampionLimit, isChampion, type Champion } from "./game/champions";
 import { mirrorBoost } from "./game/mirror";
-import { deckAverageCostLabel } from "./ui/deck-average-cost";
+import { cardCostLabel, deckAverageCostLabel, hasVariableCost } from "./ui/deck-average-cost";
 import "./ui/deck-elixir-curve.css";
 import "./ui/daily-practice.css";
 import "./ui/card-trial.css";
@@ -61,7 +61,8 @@ import { replayCardPlays } from "./ui/replay-card-plays";
 import { dailyPractice, recordedDailyDate, dailyPracticeResults } from "./ui/daily-practice";
 import { DeckEditHistory, copyDeckSelection } from "./ui/deck-edit-history";
 import { collectionCards, cardRarities, cardTraits, emptyFilters, collectionArena, type CardFilters, type CardTrait } from "./ui/card-collection";
-import type { CollectionKind, CollectionOrder } from "./ui/card-collection";
+import type { CollectionKind, CollectionOrder, CollectionQuery } from "./ui/card-collection";
+import { bindCollectionNavigation } from "./ui/collection-navigation";
 import { historyMatches, type HistoryQuery } from "./ui/battle-history";
 import "./ui/fonts.css";
 import "./style.css";
@@ -446,7 +447,7 @@ let editSlot = -1;
 let filter: CollectionKind = "all";
 let search = "";
 let collectionFilters = emptyFilters();
-let collectionCost: number | "all" = "all";
+let collectionCost: CollectionQuery["cost"] = "all";
 let collectionOrder: CollectionOrder = "collection";
 let deckCurveOpen = false;
 let historyFiltersOpen = false;
@@ -538,12 +539,12 @@ function rankedLevel(id: CardId) {
 }
 function cardLabel(id: CardId, version: number, form: CardForm, level?: number) {
   const c = cardsForRules(version)[id];
-  const costLabel = id === "mirror" ? "variable elixir cost" : `${c.cost} elixir`;
+  const costLabel = id === "mirror" ? "variable elixir cost" : `${cardCostLabel(c)} elixir`;
   return `${c.name}, ${form === "hero" ? "Hero, " : form ? "Evolution, " : ""}${costLabel}${level ? ", level " + level : ""}`;
 }
 const cardHTML = (id: CardId, attrs = "", extra = "", version = CURRENT_RULES, form: CardForm = "", level?: number) => {
   const c = cardsForRules(version)[id];
-  return `<button class="game-card ${c.rarity.toLowerCase()} ${extra}" data-native-card="${id}" data-card-level="${level ?? 11}" data-card-form="${form}" data-card-version="${version}" data-card-variant="${extra.includes("hand-card") ? "hand" : "deck"}" ${attrs} aria-label="${cardLabel(id, version, form, level)}"><span class="cost">${c.cost}</span>${cardPicture(id, version, c.name, form)}<span class="card-level">Level ${level ?? 11}</span><span class="card-name">${c.name}</span></button>`;
+  return `<button class="game-card ${c.rarity.toLowerCase()} ${extra}" data-native-card="${id}" data-card-level="${level ?? 11}" data-card-form="${form}" data-card-version="${version}" data-card-variant="${extra.includes("hand-card") ? "hand" : "deck"}" ${attrs}${id === "mirror" ? ' data-card-cost="?"' : ""} aria-label="${cardLabel(id, version, form, level)}"><span class="cost">${id === "mirror" ? "?" : c.cost}</span>${cardPicture(id, version, c.name, form)}<span class="card-level">Level ${level ?? 11}</span><span class="card-name">${c.name}</span></button>`;
 };
 
 function modeIcon(id: keyof typeof modeTitles) {
@@ -6689,7 +6690,7 @@ function compareReplacement(
       ${deckCompositionHTML(next)}`;
     const stats = [removed.stats, added.stats];
     const keys = new Set(stats.flatMap(values => [...values.keys()]));
-    const cost = (id: CardId) => id === "mirror" ? "Variable" : String(CARD_MAP[id].cost);
+    const cost = (id: CardId) => cardCostLabel(CARD_MAP[id]);
     const row = (label: string, left: string, right: string) =>
       `<div><b>${left}</b><span>${esc(label)}</span><b>${right}</b></div>`;
     $("#compare-stats").innerHTML = row("Elixir", cost(current), cost(incoming)) +
@@ -6858,20 +6859,23 @@ function deckElixirCurveHTML(deck: readonly CardId[]) {
       key: String(cost),
       label: String(cost),
       name: `${cost} elixir`,
-      count: deck.filter((id) => id !== "mirror" && CARD_MAP[id].cost === cost)
+      count: deck.filter((id) => !hasVariableCost(id) && CARD_MAP[id].cost === cost)
         .length,
     };
   });
-  const mirror = deck.includes("mirror");
-  if (mirror)
+  const variable = deck.filter(hasVariableCost);
+  if (variable.length)
     columns.push({
       key: "variable",
       label: "?",
-      name: "Mirror, variable elixir cost",
-      count: 1,
+      name: "Variable elixir cost",
+      count: variable.length,
     });
+  const notes = variable.map(id => id === "mirror"
+    ? "Mirror costs one more than the last card played."
+    : `Spirit Empress costs ${cardCostLabel(CARD_MAP[id])} elixir depending on her form.`);
   const peak = Math.max(1, ...columns.map((column) => column.count));
-  return `<details class="deck-elixir-curve" id="deck-elixir-curve" ${deckCurveOpen ? "open" : ""}><summary tabindex="0">Elixir curve</summary><dl class="deck-elixir-bars" aria-label="Deck cards by elixir cost" style="--curve-columns:${columns.length}">${columns.map((column) => `<div class="deck-elixir-column ${column.count ? "" : "empty"}" data-deck-cost="${column.key}" data-card-count="${column.count}"><dt><span aria-hidden="true">${column.label}</span><span class="sr-only">${column.name}</span></dt><dd><span>${column.count}<span class="sr-only"> ${column.count === 1 ? "card" : "cards"}</span></span><i aria-hidden="true" style="height:${Math.max(2, Math.round((column.count / peak) * 36))}px"></i></dd></div>`).join("")}</dl>${mirror ? "<p>Mirror costs one more than the last card played; its possible costs set the average range.</p>" : ""}</details>`;
+  return `<details class="deck-elixir-curve" id="deck-elixir-curve" ${deckCurveOpen ? "open" : ""}><summary tabindex="0">Elixir curve</summary><dl class="deck-elixir-bars" aria-label="Deck cards by elixir cost" style="--curve-columns:${columns.length}">${columns.map((column) => `<div class="deck-elixir-column ${column.count ? "" : "empty"}" data-deck-cost="${column.key}" data-card-count="${column.count}"><dt><span aria-hidden="true">${column.label}</span><span class="sr-only">${column.name}</span></dt><dd><span>${column.count}<span class="sr-only"> ${column.count === 1 ? "card" : "cards"}</span></span><i aria-hidden="true" style="height:${Math.max(2, Math.round((column.count / peak) * 36))}px"></i></dd></div>`).join("")}</dl>${notes.length ? `<p>${notes.join(" ")}</p>` : ""}</details>`;
 }
 function deckBuilderSelection() {
   const card = editSlot < 0 ? null : CARD_MAP[profile.deck[editSlot]];
@@ -7018,7 +7022,7 @@ function renderDeckBuilder(opener?: HTMLElement) {
   } else modal(
     "Build your winning eight",
     `<div id="builder-editor">${editor}</div>
-    <div class="builder-controls"><div class="collection-label"><div><h3>Card collection</h3><span>${CARDS.length} / ${CARDS.length} unlocked</span></div></div><label class="search-input">${icon("search")}<input id="card-search" placeholder="Find a card…" value="${esc(search)}" aria-label="Search cards"/></label><div class="filter-row" role="group" aria-label="Card type">${["all", "troop", "spell", "building"].map((f) => `<button class="${filter === f ? "active" : ""}" data-filter="${f}" aria-pressed="${filter === f}">${f === "all" ? "All cards" : f === "troop" ? "Troops" : f === "spell" ? "Spells" : "Buildings"}</button>`).join("")}</div><div class="collection-options"><div><label for="collection-cost">Elixir cost</label><div class="match-deck-choice"><select id="collection-cost"><option value="all" ${collectionCost === "all" ? "selected" : ""}>Any elixir</option>${[
+    <div class="builder-controls"><div class="collection-label"><div><h3>Card collection</h3><span>${CARDS.length} / ${CARDS.length} unlocked</span></div></div><label class="search-input">${icon("search")}<input id="card-search" placeholder="Find a card…" value="${esc(search)}" aria-label="Search cards" aria-controls="collection-grid" enterkeyhint="search" aria-keyshortcuts="Enter ArrowDown"/></label><div class="filter-row" role="group" aria-label="Card type">${["all", "troop", "spell", "building"].map((f) => `<button class="${filter === f ? "active" : ""}" data-filter="${f}" aria-pressed="${filter === f}">${f === "all" ? "All cards" : f === "troop" ? "Troops" : f === "spell" ? "Spells" : "Buildings"}</button>`).join("")}</div><div class="collection-options"><div><label for="collection-cost">Elixir cost</label><div class="match-deck-choice"><select id="collection-cost"><option value="all" ${collectionCost === "all" ? "selected" : ""}>Any elixir</option>${[
       ...new Set(CARDS.map((c) => c.cost)),
     ]
       .sort((a, b) => a - b)
@@ -7028,7 +7032,7 @@ function renderDeckBuilder(opener?: HTMLElement) {
       )
       .join(
         "",
-      )}</select>${icon("chevron-down")}</div></div><div><label for="collection-order">Sort cards</label><div class="match-deck-choice"><select id="collection-order">${(
+      )}<option value="variable" ${collectionCost === "variable" ? "selected" : ""}>Variable</option></select>${icon("chevron-down")}</div></div><div><label for="collection-order">Sort cards</label><div class="match-deck-choice"><select id="collection-order">${(
       [
         ["collection", "Collection order"],
         ["cost-asc", "Elixir: low to high"],
@@ -7048,7 +7052,9 @@ function renderDeckBuilder(opener?: HTMLElement) {
       )
       .join(
         "",
-      )}</select>${icon("chevron-down")}</div></div></div></div><div class="collection-results-row"><button class="secondary-button" id="card-filter" aria-haspopup="dialog">Filter</button><p id="collection-results" role="status" aria-live="polite"></p><button class="text-button" id="clear-collection-filters" aria-controls="collection-grid" aria-describedby="collection-results">Clear filters</button></div><p id="active-card-filters" hidden></p><div class="collection-grid" id="collection-grid" data-collection-mode="${selection.mode}"></div><div class="builder-footer"><button id="find-card" type="button" aria-controls="card-search" aria-label="Jump to card search">${icon("search")}<span id="builder-hint">${esc(selection.hint)}</span></button><button class="primary-button" id="deck-done">${icon("check")} Done</button></div>`,
+      )}</select>${icon("chevron-down")}</div></div></div></div><div class="collection-results-row"><button class="secondary-button" id="card-filter" aria-haspopup="dialog">Filter</button><p id="collection-results" role="status" aria-live="polite"></p><button class="text-button" id="clear-collection-filters" aria-controls="collection-grid" aria-describedby="collection-results">Clear filters</button></div><p id="active-card-filters" hidden></p><div class="collection-grid" id="collection-grid" data-collection-mode="${selection.mode}"></div><div class="builder-footer"><button id="find-card" type="button" aria-controls="card-search" aria-label="Jump to card search">${icon("search")}<span id="builder-hint">${esc(selection.hint)}</span></button>
+    <button type="button" id="cancel-replacement" aria-label="Cancel replacement" aria-describedby="builder-hint">Cancel</button>
+    <button class="primary-button" id="deck-done">${icon("check")} Done</button></div>`,
     "deck",
     true,
     opener,
@@ -7085,33 +7091,50 @@ function renderDeckBuilder(opener?: HTMLElement) {
   const earlier = $<HTMLButtonElement>("#deck-move-earlier");
   const later = $<HTMLButtonElement>("#deck-move-later");
   const grid = $("#collection-grid");
+  const cancelReplacement = $("#cancel-replacement");
+  cancelReplacement.hidden = editSlot < 0;
+  cancelReplacement.onclick = () => {
+    if (editSlot < 0) return;
+    // Collapsing the slot actions above the collection changes its offset.
+    // Keep the cards in place if the player is already browsing them.
+    const panel = grid.closest(".modal")!;
+    const top = grid.getBoundingClientRect().top;
+    const browsing = top < cancelReplacement.getBoundingClientRect().top;
+    selectSlot(-1);
+    if (browsing) panel.scrollTop += grid.getBoundingClientRect().top - top;
+    $("#find-card").focus({ preventScroll: true });
+  };
+  function selectSlot(slot: number) {
+    const previous = editSlot;
+    editSlot = slot;
+    if (!deckEdits.matches(profile)) {
+      renderDeckBuilder();
+      return;
+    }
+    const current = deckBuilderSelection();
+    for (const index of [previous, editSlot]) {
+      if (index < 0) continue;
+      const button = slotButtons[index];
+      const active = index === editSlot;
+      button.classList.toggle("selected", active);
+      setAttribute(button, "aria-pressed", String(active));
+      nativeCards.draw(button);
+    }
+    setAttribute(grid, "data-collection-mode", current.mode);
+    cancelReplacement.hidden = editSlot < 0;
+    $(".builder-order").classList.toggle("has-selection", editSlot >= 0);
+    setText($("#deck-order-position"), current.position);
+    setText($("#deck-order-help"), current.help);
+    setText($("#builder-hint"), current.hint);
+    if (earlier.disabled !== current.disableEarlier)
+      earlier.disabled = current.disableEarlier;
+    if (later.disabled !== current.disableLater)
+      later.disabled = current.disableLater;
+  }
   bindDeckDrag(slotButtons, (from, to) => moveDeckCard(to - from, true, from));
   slotButtons.forEach((e, slot) => {
     e.onclick = () => {
-      const previous = editSlot;
-      editSlot = previous === slot ? -1 : slot;
-      if (!deckEdits.matches(profile)) {
-        renderDeckBuilder();
-        return;
-      }
-      const current = deckBuilderSelection();
-      for (const index of [previous, editSlot]) {
-        if (index < 0) continue;
-        const button = slotButtons[index];
-        const active = index === editSlot;
-        button.classList.toggle("selected", active);
-        setAttribute(button, "aria-pressed", String(active));
-        nativeCards.draw(button);
-      }
-      setAttribute(grid, "data-collection-mode", current.mode);
-      $(".builder-order").classList.toggle("has-selection", editSlot >= 0);
-      setText($("#deck-order-position"), current.position);
-      setText($("#deck-order-help"), current.help);
-      setText($("#builder-hint"), current.hint);
-      if (earlier.disabled !== current.disableEarlier)
-        earlier.disabled = current.disableEarlier;
-      if (later.disabled !== current.disableLater)
-        later.disabled = current.disableLater;
+      selectSlot(editSlot === slot ? -1 : slot);
       e.focus({ preventScroll: true });
     };
     e.onkeydown = (event) => {
@@ -7151,6 +7174,7 @@ function renderDeckBuilder(opener?: HTMLElement) {
   const filterOpener = $("#card-filter");
   filterOpener.onclick = () => showCollectionFilter(filterOpener, grid);
   const cardSearch = $<HTMLInputElement>("#card-search");
+  bindCollectionNavigation(cardSearch, grid, $("#clear-collection-filters"));
   $("#find-card").onclick = () => {
     cardSearch.focus({ preventScroll: true });
     cardSearch.select();
@@ -7176,7 +7200,7 @@ function renderDeckBuilder(opener?: HTMLElement) {
   };
   $("#collection-cost").onchange = () => {
     const value = $<HTMLSelectElement>("#collection-cost").value;
-    collectionCost = value === "all" ? "all" : Number(value);
+    collectionCost = value === "all" || value === "variable" ? value : Number(value);
     renderCollection();
   };
   $("#clear-collection-filters").onclick = () => {
@@ -7741,7 +7765,7 @@ function renderCollection() {
           CURRENT_RULES, equippedForm(profile,c.id), rankedLevel(c.id),
         ) +
         `<span id="copies-${c.id}" class="copy-progress" role="img"></span>
-        <span class="collection-card-label">${c.name}${profile.deck.includes(c.id) ? " <b>IN DECK</b>" : ""}</span>`;
+        <span class="collection-card-label">${c.name}${hasVariableCost(c.id) ? `<span class="collection-price">${cardCostLabel(c)} elixir</span>` : ""}${profile.deck.includes(c.id) ? " <b>IN DECK</b>" : ""}</span>`;
       updateCopyProgress(row, bag, c.id);
       rows.set(c.id, row);
     }
