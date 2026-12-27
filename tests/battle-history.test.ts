@@ -3,7 +3,7 @@ import { classicDecks } from "../src/game/draft";
 import { PRESETS, STARTER_DECK } from "../src/game/cards";
 import type { Replay } from "../src/game/engine";
 import type { RecordEntry } from "../src/game/profile";
-import { historyMatches } from "../src/ui/battle-history";
+import { historyMatches, historyResults } from "../src/ui/battle-history";
 
 const replay: Replay = {
   version: 56,
@@ -229,4 +229,32 @@ it("finds Classic titles on both sides without relabeling ordinary matches", () 
   ];
   expect(historyMatches(rows, { search: "Muskets Beatdown" }).map(m => m.index)).toEqual([1]);
   expect(historyMatches(rows, { search: "Mega Draft" }).map(m => m.index)).toEqual([2]);
+});
+
+it("matches all eight saved cards in any order on the viewer’s own side", () => {
+  const saved = [...STARTER_DECK].reverse();
+  const rows = [
+    record(),
+    record({ replay: { ...replay, perspective: "red" } }),
+    record({
+      opponent: "Élodie",
+      winner: "red",
+      replay: {
+        ...replay, perspective: "red", deck: replay.enemyDeck, enemyDeck: replay.deck,
+      },
+    }),
+  ];
+  const matches = historyMatches(rows, { deck: saved });
+  expect(matches.map(m => m.index)).toEqual([0, 2]);
+  expect(historyResults(matches)).toEqual({ wins: 1, losses: 1, draws: 0, winRate: 50 });
+  expect(historyMatches(rows, { deck: saved, search: "elodie", result: "red" })).toEqual([matches[1]]);
+  expect(historyMatches(rows, { deck: saved.slice(1) })).toEqual([]);
+  expect(saved).toEqual([...STARTER_DECK].reverse());
+});
+
+it("counts draws in the saved sample and avoids a misleading rate for no results", () => {
+  expect(historyResults(historyMatches(history))).toEqual({
+    wins: 1, losses: 1, draws: 1, winRate: 33,
+  });
+  expect(historyResults([]).winRate).toBeNull();
 });

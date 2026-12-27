@@ -6,7 +6,7 @@
 #history-options:not([hidden]) {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0,1fr));
+  grid-template-columns: repeat(4, minmax(0,1fr));
   gap: 8px;
 }
 #history-toggle {
@@ -74,12 +74,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 4px;
+  margin: 5px 0;
   color: #a9bdd3;
   font-size: 12px;
 }
 .history-filter-status p {
   margin: 0;
+  line-height: 1.55;
+}
+#history-results {
+  color: #ffdd79;
+  text-wrap: balance;
 }
 .history-filter-status button {
   min-height: 44px;
@@ -103,8 +108,16 @@
   font-size: 12px;
   line-height: 1.6;
 }
+@media (max-width: 740px) {
+  #history-options:not([hidden]) { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 420px) {
+  .history-filters label:has(#history-mode) { grid-column: 1 / -1; grid-row: 2; }
+  .history-filters label:has(#history-result) { grid-column: 1 / -1; }
+  .history-filters .history-select select { padding-inline: 6px 22px; }
+  .history-select > svg { right: 5px; }
+}
 @media (max-width: 600px) {
-  #history-options:not([hidden]) { grid-template-columns: 1fr; }
   .history-filters input,
   .history-filters select {
     font-size: 16px;

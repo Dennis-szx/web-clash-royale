@@ -63,7 +63,7 @@ import { DeckEditHistory, copyDeckSelection } from "./ui/deck-edit-history";
 import { collectionCards, cardRarities, cardTraits, emptyFilters, collectionArena, type CardFilters, type CardTrait } from "./ui/card-collection";
 import type { CollectionKind, CollectionOrder, CollectionQuery } from "./ui/card-collection";
 import { bindCollectionNavigation } from "./ui/collection-navigation";
-import { historyMatches, type HistoryQuery } from "./ui/battle-history";
+import { historyMatches, historyResults, type HistoryQuery } from "./ui/battle-history";
 import "./ui/fonts.css";
 import "./style.css";
 import "./ui/keyboard-deployment.css";
@@ -451,6 +451,11 @@ let collectionCost: CollectionQuery["cost"] = "all";
 let collectionOrder: CollectionOrder = "collection";
 let deckCurveOpen = false;
 let historyFiltersOpen = false;
+let historyDeckSlot: number | undefined;
+function historyDeck() {
+  if (historyDeckSlot === undefined) return;
+  return historyDeckSlot === profile.activeDeck ? profile.deck : profile.decks[historyDeckSlot];
+}
 const historyQuery: HistoryQuery = {
   search: "",
   result: "all",
@@ -459,6 +464,7 @@ const historyQuery: HistoryQuery = {
 };
 let historyReturn: {
   records: RecordEntry[];
+  deck: string;
   panel: number;
   list: number;
   focus: string;
@@ -7828,6 +7834,7 @@ function rememberHistoryPosition(focus: string) {
   if (modalKey !== "history") return;
   historyReturn = {
     records: [...profile.history],
+    deck: historyDeck()?.join() ?? "",
     panel: $(".modal").scrollTop,
     list: $(".history-list").scrollTop,
     focus,
@@ -7911,6 +7918,7 @@ function historyRow(r: RecordEntry, i: number) {
         // A profile refresh replaces record objects and may reorder the log.
         const records = historyReturn?.records;
         if (balance !== profile.gold || saved !== storageAvailable ||
+            historyReturn?.deck !== (historyDeck()?.join() ?? "") ||
             records?.length !== profile.history.length || records.some((r, j) => r !== profile.history[j])) {
           showHistory();
           return;
@@ -7926,6 +7934,7 @@ function historyRow(r: RecordEntry, i: number) {
 function historyRenderer() {
   const list = $(".history-list");
   const count = $("#history-count");
+  const results = $("#history-results");
   const clear = $<HTMLButtonElement>("#clear-history-filters");
   const rows: HTMLElement[] = [];
   const index = new Map<RecordEntry, string>();
@@ -7933,16 +7942,21 @@ function historyRenderer() {
   empty.className = "history-no-results";
   empty.innerHTML = "<h3>No battles match these filters.</h3><p>Try another opponent or card, or clear the filters.</p>";
   return () => {
-    const matches = historyMatches(profile.history, historyQuery, index);
-    const applied = [historyQuery.result, historyQuery.mode, historyQuery.type].filter(value => value !== "all").length;
+    const deck = historyDeck();
+    const matches = historyMatches(profile.history, { ...historyQuery, deck }, index);
+    const applied = [historyQuery.result, historyQuery.mode, historyQuery.type].filter(value => value !== "all").length + Number(!!deck);
     setText($("#history-toggle"), applied ? "Filters · " + applied : "Filters");
     clear.disabled = !historyQuery.search && !applied;
     const visible = matches.length
       ? matches.map(({ record, index: i }) => rows[i] ??= historyRow(record, i))
       : [empty];
-    list.scrollTop = 0;
+    const { wins, losses, draws, winRate } = historyResults(matches);
+    const slot = historyDeckSlot === undefined ? "" : `Deck ${historyDeckSlot + 1} · `;
+    results.hidden = winRate === null;
+    setText(results, winRate === null ? "" : `${slot}${wins}W · ${losses}L · ${draws}D · ${winRate}% wins`);
     if (list.childElementCount === visible.length && visible.every((node, i) => list.children[i] === node))
       return;
+    list.scrollTop = 0;
     count.textContent =
       `Showing ${matches.length} of ${profile.history.length} saved ${profile.history.length === 1 ? "battle" : "battles"}.`;
     list.replaceChildren(...visible);
@@ -8004,11 +8018,15 @@ function showHistory() {
           <label>Result<span class="history-select"><select id="history-result"><option value="all">All results</option><option value="blue">Victory</option><option value="red">Defeat</option><option value="draw">Draw</option></select>${icon("chevron-down")}</span></label>
           <label>Mode<span class="history-select"><select id="history-mode"><option value="all">All modes</option>${modeOptions}</select>${icon("chevron-down")}</span></label>
           <label>Battle type<span class="history-select"><select id="history-type"><option value="all">All battles</option><option value="practice">Practice</option><option value="ai">AI battles</option><option value="friend">Friends</option></select>${icon("chevron-down")}</span></label>
-          <p class="history-search-help" id="history-search-help">Search players, cards, draft formats and Classic deck names.</p>
+          <label>Your deck<span class="history-select"><select id="history-deck" aria-describedby="history-search-help"><option value="all">Any deck</option>${profile.decks.map((_, i) => `<option value="${i}">Deck ${i+1}</option>`).join("")}</select>${icon("chevron-down")}</span></label>
+          <p class="history-search-help" id="history-search-help">Search players, cards, draft formats and Classic deck names. Deck filters match your eight cards in any order.</p>
         </div>
       </div>
       <div class="history-filter-status">
-        <p id="history-count" role="status" aria-live="polite" aria-atomic="true"></p>
+        <div role="status" aria-live="polite" aria-atomic="true">
+          <p id="history-count"></p>
+          <p id="history-results"></p>
+        </div>
         <button class="text-button" id="clear-history-filters">Clear filters</button>
       </div>`
     : "";
@@ -8041,6 +8059,12 @@ function showHistory() {
     const result = $<HTMLSelectElement>("#history-result");
     const mode = $<HTMLSelectElement>("#history-mode");
     const type = $<HTMLSelectElement>("#history-type");
+    const deck = $<HTMLSelectElement>("#history-deck");
+    deck.value = historyDeckSlot === undefined ? "all" : String(historyDeckSlot);
+    deck.onchange = () => {
+      historyDeckSlot = deck.value === "all" ? undefined : Number(deck.value);
+      renderHistoryMatches();
+    };
     result.value = historyQuery.result;
     mode.value = historyQuery.mode;
     type.value = historyQuery.type;
@@ -8061,6 +8085,8 @@ function showHistory() {
       renderHistoryMatches();
     };
     $("#clear-history-filters").onclick = () => {
+      historyDeckSlot = undefined;
+      deck.value = "all";
       historyQuery.search = search.value = "";
       historyQuery.result = result.value = "all";
       historyQuery.mode = mode.value = "all";
@@ -8075,7 +8101,8 @@ function showHistory() {
     $("#history-battle").onclick = () => closeModal();
   if (historyReturn) {
     const { records } = historyReturn;
-    const unchanged = records.length === profile.history.length &&
+    const unchanged = historyReturn.deck === (historyDeck()?.join() ?? "") &&
+      records.length === profile.history.length &&
       records.every((record, i) => sameRecording(record, profile.history[i]));
     let focus = historyReturn.focus;
     const row = /^\[(data-match-details|data-compare|data-replay)="(\d+)"\]$/.exec(focus);

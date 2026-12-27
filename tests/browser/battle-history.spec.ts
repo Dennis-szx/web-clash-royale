@@ -537,3 +537,44 @@ test("the capacity quote keeps the filtered log, cancels safely and spends once"
   await expect(expand).toHaveCount(0);
   await expect(page.locator("#history-capacity")).toContainText("30 battles");
 });
+
+test("saved deck results follow a deck replacement and clear with other filters", async ({ page }) => {
+  await open(page);
+  await expect(page.locator("#history-results")).toHaveText("1W · 1L · 8D · 10% wins");
+  await page.locator("#history-toggle").click();
+  const deck = page.getByRole("combobox", { name: "Your deck", exact: true });
+  await deck.selectOption("1");
+  await expect(page.locator("#history-results")).toHaveText("Deck 2 · 1W · 0L · 8D · 11% wins");
+  await expect(page.locator("#history-toggle")).toHaveText("Filters · 1");
+  await page.locator("#history-type").selectOption("ai");
+  await expect.poll(() => positions(page)).toEqual([2, 5, 8, 9]);
+  await expect(page.locator("#history-results")).toHaveText("Deck 2 · 1W · 0L · 3D · 25% wins");
+  await page.locator('[data-match-details="2"]').click();
+  await page.locator("#match-deck-slot").selectOption("1");
+  await page.locator('[data-use-match-deck="opponent"]').click();
+  await page.locator("#match-log").click();
+  await expect(deck).toHaveValue("1");
+  await expect(page.locator("#history-search")).toBeFocused();
+  await expect(page.locator("#history-search")).toBeInViewport();
+  await expect(page.locator(".history-no-results")).toBeVisible();
+  await expect(page.locator("#history-results")).toBeHidden();
+  await page.locator("#clear-history-filters").click();
+  await expect(deck).toHaveValue("all");
+  await expect(page.locator(".history-entry")).toHaveCount(10);
+});
+
+test("refining a search without changing the results keeps the scroll position", async ({ page }) => {
+  await open(page);
+  const search = page.locator("#history-search");
+  await search.fill("roy");
+  const list = page.locator(".history-list");
+  const scroll = await list.evaluate(el => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollTop;
+  });
+  expect(scroll).toBeGreaterThan(0);
+  await search.fill("Royal");
+  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBe(scroll);
+  await search.fill("Royal Guard 6");
+  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBe(0);
+});

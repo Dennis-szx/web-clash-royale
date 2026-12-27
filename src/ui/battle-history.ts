@@ -1,9 +1,11 @@
 import { classicDeckName, formats } from "../game/draft";
-import { cardsForRules } from "../game/cards";
+import { recordedDecks } from "../game/match-decks";
+import { cardsForRules, type CardId } from "../game/cards";
 import type { Mode } from "../game/engine";
 import type { RecordEntry } from "../game/profile";
 
 export interface HistoryQuery {
+  deck?: readonly CardId[];
   search: string;
   result: RecordEntry["winner"] | "all";
   mode: Mode | "all";
@@ -41,6 +43,7 @@ function searchText(record: RecordEntry) {
 export function historyMatches(
   history: readonly RecordEntry[],
   {
+    deck,
     search = "",
     result = "all",
     mode = "all",
@@ -58,6 +61,11 @@ export function historyMatches(
       (mode !== "all" && record.mode !== mode) ||
       (type !== "all" && battleType(record) !== type)
     ) continue;
+    if (deck) {
+      // Saved slots can be reordered. Guest recordings also swap teams.
+      const { yours } = recordedDecks(record);
+      if (deck.length !== yours.length || !deck.every(id => yours.includes(id))) continue;
+    }
     if (terms.length) {
       let text = index?.get(record);
       if (text === undefined) {
@@ -69,4 +77,16 @@ export function historyMatches(
     matches.push({ record, index: i });
   }
   return matches;
+}
+
+/** Log results are relative to the player, including for red-side guests. */
+export function historyResults(matches: readonly { record: RecordEntry }[]) {
+  const results = { blue: 0, red: 0, draw: 0 };
+  for (const { record } of matches) results[record.winner]++;
+  return {
+    wins: results.blue,
+    losses: results.red,
+    draws: results.draw,
+    winRate: matches.length ? Math.round(100 * results.blue / matches.length) : null,
+  };
 }
