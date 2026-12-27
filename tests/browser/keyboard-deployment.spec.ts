@@ -257,6 +257,29 @@ test("native hand activation, focus exit, dialogs, arena bounds and mouse takeov
   );
 });
 
+test("hand clicks transfer aim from HUD buttons and switching to a spell keeps the pointer target", async ({
+  page,
+}) => {
+  await page.locator("#battle-sound-button").focus();
+  await page.locator('#hand [data-native-card="knight"]').click();
+  await expect(page.locator("canvas")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  expect((await state(page)).placement.point).toEqual({ x: 9.5, y: 24 });
+
+  const enemy = await page.evaluate(() => (window as any).__arena.project(8, 8));
+  await page.mouse.move(enemy.x, enemy.y);
+  const before = await state(page);
+  expect(before.placement.valid).toBe(false);
+  await page.keyboard.press(String(before.hand.indexOf("arrows") + 1));
+  expect((await state(page)).placement).toMatchObject({
+    card: "arrows",
+    point: before.placement.point,
+    valid: true,
+  });
+  await page.keyboard.press("Enter");
+  expect((await state(page)).lastPlayed).toBe("arrows");
+});
+
 test("keyboard spells can target the enemy half and keep the exact chosen point in the replay", async ({
   page,
 }) => {

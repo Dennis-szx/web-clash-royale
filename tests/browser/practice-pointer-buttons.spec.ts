@@ -132,6 +132,42 @@ test("auxiliary hand presses do not select or begin a drag, while a later primar
   await finishAndCheck(page);
 });
 
+test("losing capture or releasing an auxiliary button cannot complete a drag", async ({ page }) => {
+  const card = page.locator('#hand [data-native-card="knight"]');
+  const hand = (await state(page)).hand;
+  const point = await page.evaluate(() => (window as any).__arena.project(9, 24));
+  for (const interrupt of ["capture", "buttons"]) {
+    if (interrupt === "capture") {
+      await card.evaluate((el: HTMLButtonElement) => {
+        el.addEventListener("gotpointercapture", event => {
+          el.dataset.pointer = String(event.pointerId);
+        }, { once: true });
+      });
+    }
+    const rect = (await card.boundingBox())!;
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(point.x, point.y);
+    await expect(page.locator(".placement-feedback")).toBeVisible();
+    if (interrupt === "capture") {
+      await card.evaluate(el => el.releasePointerCapture(Number(el.dataset.pointer)));
+      await page.mouse.up();
+    } else {
+      // Browsers send pointerup only for the last button released.
+      await page.mouse.down({ button: "right" });
+      await page.mouse.up();
+      await page.mouse.up({ button: "right" });
+    }
+    expect((await state(page)).hand).toEqual(hand);
+    await expect(card).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#drag-card")).toBeHidden();
+    await page.keyboard.press("Escape");
+  }
+  await card.click();
+  await page.mouse.click(point.x, point.y);
+  await finishAndCheck(page);
+});
+
 test("returning a drag to the tray disarms the card and Escape clears both hints", async ({page}, info) => {
   const card = page.locator('#hand [data-native-card="knight"]');
   const point = await page.evaluate(() => (window as any).__arena.project(9, 24));

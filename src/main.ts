@@ -896,6 +896,8 @@ function modal(
   wide = false,
   opener?: HTMLElement,
 ) {
+  // A second input can open a dialog while a card still has pointer capture.
+  if (pointerDown) cancelPointer();
   if (
     !multiplayer &&
     !modalKey &&
@@ -4064,14 +4066,19 @@ function selectCard(slot: number, keyboard = false) {
     return;
   selected = selected === slot ? -1 : slot;
   clearKeyboardAim();
-  if (keyboard && selected >= 0) {
-    beginKeyboardAim();
-    arena.renderer.domElement.focus({ preventScroll: true });
-  }
-  if (selected >= 0) audio.play(handSounds.select, 0.2);
   if (selected < 0) {
+    hover = null;
     resetDeploymentHints();
   } else {
+    // A hand press suppresses native focus. Leave arrows and Enter with the
+    // arena even when the last focused control was a HUD button.
+    arena.renderer.domElement.focus({ preventScroll: true });
+    if (keyboard) {
+      // Switching cards by hotkey keeps the current pointer preview in place.
+      if (hover) keyboardTarget = hover;
+      beginKeyboardAim();
+    }
+    audio.play(handSounds.select, 0.2);
     const id = battle.players.blue.hand[selected];
     const repeated = battle.cardForPlay("blue", id);
     const c = CARD_MAP[repeated ?? id];
@@ -4628,7 +4635,7 @@ function showResult() {
   const practiceRecord = completedPractice ? completedRecord : undefined;
   applyProfilePreferences();
   refreshProfile();
-  arena.showPlacement(null, null);
+  cancelPointer();
   $("#deploy-hint").classList.add("hidden");
   pendingResult = {
     battle: completedBattle,
@@ -9076,6 +9083,9 @@ function dragTarget(e: PointerEvent) {
 }
 document.addEventListener("pointermove", (e) => {
   if (!pointerDown || e.pointerId !== activePointerId) return;
+  // A chorded mouse reports a primary release as a move while another
+  // button is held. Its eventual secondary release must never deploy.
+  if (!(e.buttons & 1)) return cancelPointer();
   if (
     !dragging &&
     Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y) > 8
@@ -9115,6 +9125,7 @@ document.addEventListener("pointermove", (e) => {
 });
 document.addEventListener("pointerup", (e) => {
   if (!pointerDown || e.pointerId !== activePointerId) return;
+  if (e.button !== 0) return cancelPointer();
   const wasDragging = dragging;
   pointerDown = false;
   activePointerId = null;
@@ -9135,9 +9146,11 @@ function cancelPointer() {
   dragCardEl.classList.add("hidden");
   arena.showPlacement(null, null);
 }
-document.addEventListener("pointercancel", (e) => {
+function interruptDrag(e: PointerEvent) {
   if (e.pointerId === activePointerId) cancelPointer();
-});
+}
+document.addEventListener("pointercancel", interruptDrag);
+document.addEventListener("lostpointercapture", interruptDrag);
 window.addEventListener("blur", cancelPointer);
 $("#battle-button").onclick = () => startBattle();
 $("#friend-button").onclick = () => showMultiplayer();
