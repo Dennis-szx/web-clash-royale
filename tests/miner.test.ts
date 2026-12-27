@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Battle, STEP } from "../src/game/engine";
-import { CARD_MAP, STARTER_DECK } from "../src/game/cards";
+import { CARD_MAP, STARTER_DECK, type CardId } from "../src/game/cards";
 import { destructionPlan } from "../src/render/destruction";
 import { deployFilterFrame, hasNativeDeployFilter } from "../src/render/deploy-filter";
 import { snapshot } from "../src/network/perspective";
@@ -67,5 +67,35 @@ describe("archived Miner", () => {
     const hit = battle.events.find((e) => e.type === "hit" && e.card === "miner")!;
     expect(hit.value).toBe(39);
     expect(tower.hp).toBe(tower.maxHp - 39);
+  });
+});
+
+describe("Miner tunnel arrival", () => {
+  it.each(["blue", "red"] as const)("deploys once at an exact 54-tick distance for %s, including on replay", (team) => {
+    const deck: CardId[] = ["miner", ...STARTER_DECK.slice(1)];
+    const battle = new Battle({ seed: 2, ai: false, deck, enemyDeck: deck });
+    const y = team === "blue" ? 9.5 : 22.5;
+    const slot = battle.players[team].hand.indexOf("miner");
+    expect(battle.play(team, slot, 9, y).ok).toBe(true);
+    const miners = (b: Battle) => b.entities.filter(e => e.card === "miner");
+    for (let i = 0; i < 53; i++) battle.step();
+    expect(miners(battle)).toHaveLength(0);
+    battle.step();
+    expect(miners(battle)).toHaveLength(1);
+    expect(battle.projectiles).toHaveLength(0);
+    battle.step();
+    expect(miners(battle)).toHaveLength(1);
+
+    const replay = battle.exportReplay();
+    const watch = new Battle({ replay });
+    const archived = new Battle({ replay: { ...replay, version: 138 } });
+    for (let i = 0; i < replay.duration; i++) {
+      watch.step();
+      archived.step();
+    }
+    expect(watch.entities).toEqual(battle.entities);
+    expect(watch.events).toEqual(battle.events);
+    // Before rules 139 a positive rounding remainder produced a second arrival.
+    expect(miners(archived)).toHaveLength(2);
   });
 });

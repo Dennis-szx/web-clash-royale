@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { mirrorAmount } from "../src/game/mirror";
 import { Battle, STEP } from "../src/game/engine";
-import { CARD_MAP, STARTER_DECK } from "../src/game/cards";
+import { CARD_MAP, STARTER_DECK, type CardId } from "../src/game/cards";
 import rules from "../src/game/mirror-data.json";
 import audio from "../src/game/combat-audio-data.json";
 import {
@@ -160,5 +160,52 @@ describe("native Mirror card", () => {
       ({ team, message }) => team === "blue" && message.type === "state",
     )?.message as Extract<ServerMessage, { type: "state" }>;
     expect(last.state.players.blue.lastPlayed).toBe("skeletons");
+  });
+});
+
+describe("Mirror copies the purchased Spirit Empress form", () => {
+  it.each([
+    [4, "merge-maiden-normal"],
+    [7, "spirit-empress"],
+  ] as const)("preserves the %i-elixir copy through regeneration, snapshots and replay", (price, body) => {
+    const ground = price === 4;
+    const deck: CardId[] = ["mirror", "spirit-empress", ...STARTER_DECK.slice(0, 6)];
+    const battle = new Battle({ seed: 377, deck, ai: false, showPayments: true });
+    const player = battle.players.blue;
+    // The opening hand has Knight and Spirit Empress, with Mirror next.
+    if (ground) expect(battle.play("blue", player.hand.indexOf("knight"), 4, 22).ok).toBe(true);
+    expect(battle.play("blue", player.hand.indexOf("spirit-empress"), 14, 22).ok).toBe(true);
+    expect(player.elixir).toBe(0);
+    expect(battle.entities.at(-1)?.card).toBe(body);
+    expect(battle.cardCost("blue", "mirror")).toBe(price);
+
+    for (let tick = 0; tick < 588; tick++) battle.step();
+    const guest = new Battle({ ai: false });
+    applySnapshot(guest, structuredClone(snapshot(battle)), "blue");
+    expect(guest.cardCost("blue", "mirror")).toBe(price);
+    expect(player.elixir).toBeCloseTo(7);
+    expect(battle.play("blue", player.hand.indexOf("mirror"), 5, 22).ok).toBe(true);
+    expect(player.elixir).toBeCloseTo(7 - price);
+    expect(battle.entities.at(-1)).toMatchObject({ card: body, mirrorBoost: true, air: !ground });
+    expect(battle.events.at(-1)?.elixirCost).toBe(price);
+
+    const replay = battle.exportReplay();
+    const current = new Battle({ replay });
+    const archived = new Battle({ replay: { ...replay, version: 138 } });
+    for (let tick = 0; tick < replay.duration; tick++) {
+      current.step();
+      archived.step();
+    }
+    expect(current.players).toEqual(battle.players);
+    expect(current.entities).toEqual(battle.entities);
+    expect(archived.players.blue.elixir).toBeCloseTo(0);
+    expect(archived.entities.at(-1)).toMatchObject({ card: "spirit-empress", air: true });
+    // Only a successful new play should replace the stored form and price.
+    const giant = player.hand.indexOf("giant");
+    expect(battle.play("blue", giant, 7, 20).ok).toBe(false);
+    expect(battle.cardCost("blue", "mirror")).toBe(price);
+    for (let tick = 0; tick < 420; tick++) battle.step();
+    expect(battle.play("blue", giant, 7, 20).ok).toBe(true);
+    expect(battle.cardCost("blue", "mirror")).toBe(CARD_MAP.giant.cost + 1);
   });
 });

@@ -54,6 +54,11 @@ it("selects each deployed body and updates a stationary preview when elixir chan
   preview.show("spirit-empress", point, true, CURRENT_RULES, undefined, undefined, 6);
   expect(bodies()).toEqual(["spirit-empress"]);
   expect(preview.object.children[0].position.y).toBeGreaterThan(ground);
+  preview.show("spirit-empress", point, true, CURRENT_RULES, undefined, undefined, 4);
+  expect(bodies()).toEqual(["merge-maiden-normal"]);
+  expect(preview.object.children[0].position.y).toBe(ground);
+  preview.show("spirit-empress", point, true, CURRENT_RULES, undefined, undefined, 7);
+  expect(bodies()).toEqual(["spirit-empress"]);
   preview.show("skeleton-army", point, true);
   const standard = preview.count;
   preview.show("skeleton-army", point, true, CURRENT_RULES, undefined, undefined, 3, true);

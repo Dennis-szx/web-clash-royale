@@ -9,7 +9,8 @@ import squad from "./apk-musketeers-settings.json" with { type: "json" };
 import mobileFurnace from "./apk-furnace-settings.json" with { type: "json" };
 import spirit from "./apk-spirit-settings.json" with { type: "json" };
 import apk from "./apk-card-settings.json" with { type: "json" };
-import { CURRENT_RULES, BODY_RULES, STAGGER_RULES, CLONE_RULES, DEFENSE_RULES, FURNACE_RULES, SQUAD_RULES, CHARGE_RULES, DEATH_RULES } from "./match-pacing";
+import mirror from "./apk-mirror-settings.json" with { type: "json" };
+import { CURRENT_RULES, DEPLOYMENT_FIX_RULES, BODY_RULES, STAGGER_RULES, CLONE_RULES, DEFENSE_RULES, FURNACE_RULES, SQUAD_RULES, CHARGE_RULES, DEATH_RULES } from "./match-pacing";
 import { groupFormation } from "./group-formation";
 import clone from "./apk-clone-settings.json" with { type: "json" };
 import archivedClone from "./clone-data.json" with { type: "json" };
@@ -81,11 +82,15 @@ export const deployedBody = (id: CardId, version: number) =>
   id === "minion-horde" ? "minions" :
   id === "three-musketeers" && version < SQUAD_RULES ? "musketeer" : id;
 
+export const GROUND_EMPRESS_COST = 3;
+
 export function deploymentBody(id: CardId, index: number, version: number, cost?: number | null): CardId {
   if (id === "goblin-gang") return goblinGangCharacter(index, version);
   if (id === "rascals" && index > 0) return "rascal-girl";
   if (id === "goblinstein" && index > 0) return "goblinstein-doctor";
-  if (id === "spirit-empress" && cost === 3) return "merge-maiden-normal";
+  if (id === "spirit-empress" && (cost === GROUND_EMPRESS_COST ||
+      (version >= DEPLOYMENT_FIX_RULES && cost === GROUND_EMPRESS_COST + mirror.surcharge)))
+    return "merge-maiden-normal";
   return deployedBody(id, version);
 }
 

@@ -40,7 +40,7 @@ import { captureReplayState, clonePoison, type CheckpointLog } from "./replay-ch
 import { cardsForRules, CARD_MAP, STARTER_DECK } from "./cards";
 import { replayEntity } from "./replay-entities";
 import type { CardId } from "./cards";
-import { cloneForRules, cloneParentY, clonePosition, cloneShield, deployedBody, deploymentRadius, mortarMinimum, deploymentPositions, deploymentTime, deploymentVisualDelay, deploymentBody } from "./deployment";
+import { cloneForRules, cloneParentY, clonePosition, cloneShield, deployedBody, deploymentRadius, mortarMinimum, deploymentPositions, deploymentTime, deploymentVisualDelay, deploymentBody, GROUND_EMPRESS_COST } from "./deployment";
 import { BRIDGE_HALF_WIDTH, bridgeCenter, canJumpRiver, overWater, NORTH_BANK, passedRider, SOUTH_BANK } from "./river";
 import { displacedY, deploymentYBounds, HOME_SPELL_LIMIT, isHomeSpell } from "./placement-bounds";
 import { sparkyLoadRate } from "./sparky-preload";
@@ -76,7 +76,7 @@ import {
   HEALING_RULES,
   WIND_RULES,
   BEAM_RULES,
-  CHAMPION_LEVEL_RULES, PRODUCTION_EXPIRY_RULES, DEATH_LEVEL_RULES, TICKS_PER_SECOND,
+  CHAMPION_LEVEL_RULES, PRODUCTION_EXPIRY_RULES, DEATH_LEVEL_RULES, DEPLOYMENT_FIX_RULES, TICKS_PER_SECOND,
   INTERACTION_RULES,
   SUPPORT_RULES,
   LEVEL_RULES, TOWER_LEVEL_RULES, SUMMON_LEVEL_RULES, CHAIN_RULES, HERO_COMBAT_RULES, UPGRADE_RULES, MIRROR_LEVEL_RULES, SIEGE_RULES, BREAKFAST_RULES, BANNER_RULES, ARCHER_HERO_RULES, STORM_RULES, WHIRLWIND_RULES, SURGE_RULES, HURL_RULES, CUBE_RULES, CADET_RULES, WARP_RULES, REROLL_RULES, BARREL_QUEUE_RULES, ROLL_RULES, FIELD_RULES, TUNNEL_RULES, OPPONENT_EVOLUTION_RULES, MOUNTED_RULES, CARD_EFFECT_RULES, COMBAT_FIX_RULES, ARENA_EDGE_RULES,
@@ -603,6 +603,8 @@ export interface PlayerState {
   queue: CardId[];
   crowns: number;
   lastPlayed?: CardId;
+  /** Only stored for variable prices that differ from the printed cost. */
+  lastPlayedCost?: number;
   /** Absolute simulation ticks. Other cards stay available during a draw. */
   draws?: ({ card: CardId; readyAt: number; durationTicks?: number } | null)[];
 }
@@ -1637,10 +1639,12 @@ export class Battle {
   }
   cardCost(team: Team, id: CardId): number | null {
     const resolved = this.cardForPlay(team, id);
-    if (id === "spirit-empress" && this.players[team].elixir < 6) return 3;
-    return resolved
-      ? this.cards[resolved].cost + (id === "mirror" ? mirror.surcharge : 0)
-      : null;
+    if (!resolved) return null;
+    const cost = this.cards[resolved].cost;
+    const player = this.players[team];
+    if (id === "mirror") return (player.lastPlayedCost ?? cost) + mirror.surcharge;
+    if (id === "spirit-empress" && player.elixir < cost) return GROUND_EMPRESS_COST;
+    return cost;
   }
   drawDurationTicks(team: Team, slot: number) {
     return this.players[team].draws?.[slot]?.durationTicks ??
@@ -2563,6 +2567,11 @@ export class Battle {
     if(team==="blue")this.mastery?.play(played,cost);
     cycle(p, slot, this.tick, this.timeline.phaseAt(this.tick));
     if (this.rulesVersion >= 5) p.lastPlayed = id;
+    if (this.rulesVersion >= DEPLOYMENT_FIX_RULES && played !== "mirror") {
+      // Mirror repeats the form paid for, even after elixir regenerates.
+      if (cost !== c.cost) p.lastPlayedCost = cost;
+      else if (p.lastPlayedCost !== undefined) p.lastPlayedCost = undefined;
+    }
     this.actions.push({ tick: this.tick, team, card: played, x, y });
     if (prompt) this.advanceLesson(true);
     if (id !== "miner")
@@ -7327,6 +7336,9 @@ export class Battle {
             continue;
           }
           if (p.remaining <= 1e-8) {
+            // Expiry compacts only zero-time flights. A tiny positive remainder
+            // otherwise spawns the same Miner a second time on the next tick.
+            if (this.rulesVersion >= DEPLOYMENT_FIX_RULES) p.remaining = 0;
             hasExpired = true;
             const minerBody=this.spawn("miner", p.team, p.tx, p.ty, true,
               deploymentTime("miner", this.rulesVersion), { boosted: p.mirrorBoost });
