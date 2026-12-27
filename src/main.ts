@@ -608,7 +608,7 @@ $("#app").innerHTML = `
      <section class="battle-ending hidden" id="battle-ending" aria-label="Battle ended"></section>
      <div id="emote-layer"></div><div id="connection-warning"></div><p id="graphics-warning" class="graphics-warning" role="status" aria-live="polite" aria-atomic="true" hidden></p>
     </div>
-    <div id="lobby-footer" class="chest-tray"><div class="chest-heading"><h3 id="chest-title" tabindex="-1">Victory chests</h3><b id="chest-count">0 / ${CHEST_SLOTS}</b></div><div class="chest-slots" id="chest-slots"></div></div>
+    <div id="lobby-footer" class="chest-tray"><div class="chest-heading"><h3 id="chest-title" tabindex="-1">Victory chests</h3><b><span id="chest-ready"></span><span id="chest-count">0 / ${CHEST_SLOTS}</span></b></div><div class="chest-slots" id="chest-slots"></div></div>
     <div id="battle-tray" class="battle-tray hidden"><div class="hand-row"><div class="next-card"><span>NEXT</span><div class="next-card-picture" role="img" data-native-card="" data-card-variant="thumbnail"><img id="next-card-img" alt="Next card"/>${nativeCardArt}</div><div class="native-next-cost" data-native-card="" data-card-variant="cost"><b id="next-card-cost"></b>${nativeCardArt}</div></div><div class="hand" id="hand"></div></div><div class="elixir-row">${elixirMarkup}</div><div id="deploy-hint" class="deploy-hint hidden">Select a card to deploy</div><div class="tray-caption"><span id="hand-caption">Select a card, then tap your side of the arena</span><span><kbd>1</kbd>–<kbd>4</kbd> SELECT</span></div></div>
     <div class="replay-controls hidden" role="group" aria-label="Replay controls"><div class="replay-position"><button id="replay-study" aria-label="Replay study" aria-haspopup="dialog" aria-describedby="study-label replay-clock"><span id="replay-clock">0:00 / 0:00</span><b id="study-label">Study</b></button><div class="replay-timeline"><div id="study-markers" aria-hidden="true"></div><input id="replay-seek" aria-label="Replay timeline" aria-describedby="replay-timeline-help replay-keyboard-help" type="range" min="0" max="100" step="any" value="0"/></div></div><div class="replay-actions"><button id="replay-back" class="icon-button replay-jump" aria-label="Back 10 seconds" title="Back 10 seconds (Left arrow)">${icon("rotate-ccw")}<span>10</span></button><button id="replay-play" class="icon-button" aria-label="Pause replay">${icon("pause")}</button><button id="replay-forward" class="icon-button replay-jump" aria-label="Forward 10 seconds" title="Forward 10 seconds (Right arrow)">${icon("rotate-cw")}<span>10</span></button><button id="replay-speed" class="text-button" aria-label="Playback speed: 1×">1×</button><label class="text-button replay-plays" title="Jump to a recorded card play"><span aria-hidden="true">Plays</span><select id="replay-plays" aria-label="Card plays"><option value="">No recorded plays</option></select></label><button id="replay-exit" class="text-button">Exit</button></div><span id="replay-frame-feedback" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></span><span id="replay-timeline-help" class="sr-only">On the timeline, arrow keys step one frame without changing playback state.</span><span id="replay-keyboard-help" class="sr-only">Outside controls: Left or Right arrow skips ten seconds; hold Shift for one-second steps. Home goes to the beginning and End to the end. Square brackets jump to the previous or next card play. Comma and Period step back or forward one frame and pause playback. Minus slows playback; Plus or Equals speeds it up. M toggles sound effects. Space pauses, resumes or restarts a completed replay. Question mark opens controls. Keys 1 through 4 inspect hand cards. Tab to a hand card and press Enter or Space to inspect its current stats.</span></div>
    </main>
@@ -2886,11 +2886,9 @@ function refreshProfile() {
       const type = profile.chests[i] && chestName(profile.chests[i]);
       return type
         ? `<button class="chest-slot filled ${type}" data-chest="${i}" aria-label="Open ${chestTitle(type).toLowerCase()}"><img src="${import.meta.env.BASE_URL}assets/chests/${chestArt(type)}.png" alt=""/><span>Open chest</span><b>${type === "star" ? "crown" : type}</b></button>`
-        : `<div class="chest-slot empty">${i === 0 ? `<img src="${import.meta.env.BASE_URL}assets/chests/cycle-wooden.png" alt=""/>` : icon("plus")}<b>${i === 0 ? "Win a battle" : "Empty slot"}</b></div>`;
+        : `<div class="chest-slot empty">${i === 0 ? `<img src="${import.meta.env.BASE_URL}assets/chests/cycle-wooden.png" alt=""/>` : icon("plus")}<b>${i === 0 ? "Ranked win" : "Empty slot"}</b></div>`;
     }).join("");
-    slots
-      .querySelectorAll<HTMLButtonElement>("[data-chest]")
-      .forEach(bindChest);
+    bindChestTray(slots);
   }
   refreshDeck();
 }
@@ -3075,21 +3073,53 @@ function nextChestTick(readyAt: number, seconds: number, showPrice = true) {
   return Math.max(1, readyAt - Date.now() - Math.max(clockChange, priceChange) * 1000);
 }
 
-function bindChest(button: HTMLButtonElement) {
-  const index = Number(button.dataset.chest);
-  const slot = profile.chests[index];
-  button.onclick = () => claimChest(index);
-  if (typeof slot === "string" || !unlockRemaining(slot)) return;
-  const label = button.querySelector("span")!;
-  const title = chestTitle(chestName(slot));
+// A timer expiring changes which other chests can start. Refresh the tray
+// together, without replacing any focused buttons or polling idle slots.
+function bindChestTray(slots: HTMLElement) {
+  const buttons = Array.from(slots.querySelectorAll<HTMLButtonElement>("[data-chest]"));
+  const entries = buttons.map(button => {
+    const index = Number(button.dataset.chest);
+    const slot = profile.chests[index];
+    button.onclick = () => claimChest(index);
+    return { button, slot, label: button.querySelector("span")!, title: chestTitle(chestName(slot)) };
+  });
   const update = () => {
-    if (!button.isConnected) return;
-    const seconds = unlockRemaining(slot);
-    const text = !seconds ? "Open chest" : slot.readyAt ? unlockClock(seconds) : "Unlock";
-    setText(label, text);
-    button.setAttribute("aria-label", !seconds ? "Open " + title.toLowerCase() :
-      (slot.readyAt ? title + " ready in " : "Unlock " + title.toLowerCase() + " in ") + unlockClock(seconds));
-    if (seconds && slot.readyAt) setTimeout(update, nextChestTick(slot.readyAt, seconds));
+    if (buttons.length && !buttons[0].isConnected) return;
+    const now = Date.now();
+    const busy = entries.some(({ slot }) =>
+      typeof slot !== "string" && slot.readyAt && unlockRemaining(slot, now));
+    let next = Infinity;
+    let ready = 0;
+    for (const { button, slot, title, label } of entries) {
+      const seconds = unlockRemaining(slot, now);
+      let state, text, description;
+      if (!seconds) {
+        ready++;
+        state = "ready";
+        text = "Open chest";
+        description = "Open " + title.toLowerCase();
+      } else if (typeof slot !== "string" && slot.readyAt) {
+        state = "unlocking";
+        text = unlockClock(seconds);
+        description = title + " ready in " + text;
+        const progress = Math.floor(100 * (1 - seconds / unlockSeconds(slot)));
+        button.style.setProperty("--unlocked", Math.max(0, progress) + "%");
+        next = Math.min(next, nextChestTick(slot.readyAt, seconds, false));
+      } else if (busy) {
+        state = "blocked";
+        text = "Locked";
+        description = title + " locked while another chest unlocks";
+      } else {
+        state = "available";
+        text = "Unlock";
+        description = "Unlock " + title.toLowerCase() + " in " + unlockClock(seconds);
+      }
+      setText(label, text);
+      setAttribute(button, "data-state", state);
+      setAttribute(button, "aria-label", description);
+    }
+    setText($("#chest-ready"), ready ? `${ready} ready · ` : "");
+    if (Number.isFinite(next)) setTimeout(update, next);
   };
   update();
 }
@@ -3163,7 +3193,7 @@ function claimChest(index: number, quote?: ChestQuote) {
   }
   const reward = result.reward;
   if (!reward) {
-    if (result.status === "busy") toast("Another chest is unlocking.");
+    if (result.status === "busy") toast("Finish unlocking the chest with the timer first.");
     if (result.status === "waiting") return showChestTimer(index, returnTarget);
     if (result.status === "funds") return showChestTimer(index, returnTarget, true);
     if (result.status === "unsaved") toast("Could not save. No gems spent.");

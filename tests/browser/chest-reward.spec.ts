@@ -229,3 +229,38 @@ test("closing a chest receipt returns to a current slot after another tab claims
   await expect(page.locator("#chest-count")).toHaveText("1 / 4");
   expect(await saved(page)).toEqual(afterGold);
 });
+
+test("one timer updates all Crown Chest actions and the ready count in place", async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(key => {
+    localStorage.setItem(key, JSON.stringify({
+      version: 1, seenTutorial: true, sound: false, music: false,
+      chests: [
+        { index: 7, arena: 1, roll: 1, readyAt: Date.now() + 3600000 },
+        { index: 7, arena: 1, roll: 2 },
+        "magical",
+      ],
+    }));
+  }, key);
+  await page.goto("/");
+  const running = page.locator('[data-chest="0"]');
+  const locked = page.locator('[data-chest="1"]');
+  const ready = page.locator("#chest-ready");
+  await expect(ready).toHaveText("1 ready ·");
+  await expect(running).toHaveAttribute("data-state", "unlocking");
+  await expect(locked).toHaveAccessibleName(/locked while another chest unlocks/);
+  await expect(locked.locator("span")).toHaveText("Locked");
+  await locked.focus();
+  await page.clock.fastForward(3601000);
+  await expect(locked).toBeFocused();
+  await expect(running).toHaveAccessibleName("Open crown chest");
+  await expect(locked).toHaveAccessibleName(/Unlock crown chest/);
+  await expect(ready).toHaveText("2 ready ·");
+  await locked.click();
+  await expect(locked).toHaveAttribute("data-state", "unlocking");
+  await expect(running).toHaveAttribute("data-state", "ready");
+  await expect(ready).toHaveText("2 ready ·");
+  await expect(page.locator("#chest-count")).toHaveText("3 / 4");
+  expect((await saved(page)).chests[1].readyAt).toBeGreaterThan(0);
+});

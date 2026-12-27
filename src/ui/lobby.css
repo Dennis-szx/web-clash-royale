@@ -313,6 +313,30 @@ body:not(.in-battle) {
   .chest-slot.filled > span {
     text-shadow: var(--emboss);
   }
+  #chest-ready { color: #acff97; }
+  .chest-slot[data-state="ready"] {
+    border-color: #b6ff93;
+    background: radial-gradient(at 50% 25%, #49d179, #0c715c 85%);
+  }
+  .chest-slot[data-state="ready"] > span { color: #fff; }
+  .chest-slot[data-state="blocked"] {
+    background: #163e6c;
+    border-color: #6594c5;
+  }
+  .chest-slot[data-state="blocked"] > span { color: #c1d6ed; }
+  .chest-slot[data-state="unlocking"] {
+    position: relative;
+    background: radial-gradient(at 50% 20%, #259ffa, #11478b);
+  }
+  .chest-slot[data-state="unlocking"]::after {
+    content: "";
+    position: absolute;
+    bottom: 1px;
+    inset-inline: 9%;
+    height: 3px;
+    border-radius: 3px;
+    background: linear-gradient(to right, #ffe671 var(--unlocked), #082557 var(--unlocked));
+  }
   .chest-tray :is(button, h3) {
     scroll-margin-bottom: calc(var(--lobby-nav-height) + 8px);
   }
