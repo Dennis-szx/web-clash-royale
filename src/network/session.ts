@@ -15,6 +15,7 @@ class LazyPeerSession {
   readonly transport = "peer" as const;
   private client: PeerRoomClient | null = null;
   private loading: Promise<PeerRoomClient> | null = null;
+  private setupRequest = 0;
   private gameplayAvailable = true;
   private _onMessage: (message: ServerMessage) => void = () => {};
   private _onConnection: (
@@ -118,14 +119,24 @@ class LazyPeerSession {
   updatePlayer(player: PeerPlayer) {
     return this.client ? this.client.updatePlayer(player) : false;
   }
-  async offer(player: PeerPlayer, mode: Mode) {
-    return (await this.ensureClient()).offer(player, mode);
+  // Loading can finish after a newer invite, a solo battle or leaving the room.
+  private async prepare(start: (client: PeerRoomClient) => Promise<void>) {
+    const request = ++this.setupRequest;
+    try {
+      const client = await this.ensureClient();
+      if (request === this.setupRequest) await start(client);
+    } catch (error) {
+      if (request === this.setupRequest) throw error;
+    }
   }
-  async answer(input: string, player: PeerPlayer) {
-    return (await this.ensureClient()).answer(input, player);
+  offer(player: PeerPlayer, mode: Mode) {
+    return this.prepare((client) => client.offer(player, mode));
   }
-  async accept(input: string) {
-    return (await this.ensureClient()).accept(input);
+  answer(input: string, player: PeerPlayer) {
+    return this.prepare((client) => client.answer(input, player));
+  }
+  accept(input: string) {
+    return this.prepare((client) => client.accept(input));
   }
   send(message: ClientMessage) {
     return this.client ? this.client.send(message) : false;
@@ -134,6 +145,7 @@ class LazyPeerSession {
     return this.client ? this.client.play(card, x, y, ability) : false;
   }
   leave() {
+    this.setupRequest++;
     this.client?.leave();
   }
 }

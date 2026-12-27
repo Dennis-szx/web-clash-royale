@@ -32,7 +32,7 @@ export function lightningSpellTarget(
 ): SpellTarget | undefined {
   const lightning = lightningRules(rulesVersion);
   const enemies = entities.filter(
-    (e) => e.hp > 0 && e.team !== team && !hiddenSpellTarget(e),
+    (e) => e.hp > 0 && e.team !== team && !hiddenSpellTarget(e, rulesVersion),
   );
   const towers = new Map(
     enemies

@@ -131,6 +131,7 @@ for (const hero of [id, "knight"]) {
       if (hero === "knight")
         await page.screenshot({ path: info.outputPath("shield.png") });
       await page.locator("#pause-button").click();
+      await expect(page.locator(".rewind-history button").last()).toHaveAccessibleName(/ability at .*Undo 1 play/);
       await page.locator("#practice-undo").click();
       await expect(effect).toHaveCount(0);
       await expect(button).toBeDisabled();

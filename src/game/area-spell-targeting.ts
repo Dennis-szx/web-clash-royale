@@ -1,5 +1,6 @@
 import { mirrorAmount } from "./mirror";
-import { CURRENT_RULES, SPIRIT_RULES, RAGE_RULES, STRIKE_RULES, POISON_RULES } from "./match-pacing";
+import { CURRENT_RULES, SPIRIT_RULES, RAGE_RULES, STRIKE_RULES, POISON_RULES, TARGET_AVAILABILITY_RULES } from "./match-pacing";
+import { outsideCombat } from "./target-availability";
 import { aiBodyValue as bodyValue } from "./ai-body-value";
 import bottle from "./apk-rage-settings.json" with { type: "json" };
 import { CARD_MAP, cardsForRules, type CardId } from "./cards";
@@ -102,9 +103,10 @@ export function areaSpellTarget(
   let enemyKing: Entity | undefined;
   for (let i = 0; i < entities.length; i++) {
     const e = entities[i];
-    if (e.hp <= 0) continue;
+    // Freeze and the Rage burst can hit a buried Tesla, but never a unit in transit.
+    if (e.hp <= 0 || (rulesVersion >= TARGET_AVAILABILITY_RULES && outsideCombat(e))) continue;
     if (e.team === team) {
-      if (e.deploy <= 0 && !hiddenSpellTarget(e)) friends.push(e);
+      if (e.deploy <= 0 && !hiddenSpellTarget(e, rulesVersion)) friends.push(e);
     } else {
       enemies.push(e);
       if (enemyKing === undefined && e.king) enemyKing = e;
@@ -176,7 +178,7 @@ export function areaSpellTarget(
       if (!engaged) {
         for (let j = 0; j < enemies.length; j++) {
           const foe = enemies[j];
-          if (!hiddenSpellTarget(foe) && canHit(e, foe) && near(e, foe, 1)) {
+          if (!hiddenSpellTarget(foe, rulesVersion) && canHit(e, foe) && near(e, foe, 1)) {
             engaged = true;
             break;
           }
@@ -243,7 +245,7 @@ export function areaSpellTarget(
       // second cast on the same group without a confirmed extra payoff.
       const alreadyCovered = (!stacking || e.kind === "troop") && covered(e, "poison", team, areas);
       if (
-        hiddenSpellTarget(e) ||
+        hiddenSpellTarget(e, rulesVersion) ||
         (alreadyCovered &&
           !(e.king && race) &&
           !(finisher && e.kind === "tower")) ||

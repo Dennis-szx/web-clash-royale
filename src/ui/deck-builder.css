@@ -400,6 +400,25 @@ body:not(.in-battle) .modal[data-view="deck"] {
 }
 
 .builder-controls .collection-label { justify-content: space-between; }
+.card-search-row { position: relative; min-width: 0; }
+.card-search-row:has(#clear-card-search:not([hidden])) .search-input { padding-right: 44px; }
+#clear-card-search {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 44px;
+  border-radius: 7px;
+  color: #c4e1ff;
+  background: transparent;
+}
+#clear-card-search:is(:hover, :focus-visible) { background: #31547e; }
+#clear-card-search:focus-visible { outline-offset: -3px; }
+/* Four large portraits in landscape can be taller than the space between the sticky bars. */
+@media (min-width: 458px) and (max-width: 720px) and (max-height: 540px) {
+  .modal .collection-grid {
+    grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+    column-gap: 10px;
+  }
+}
 #card-filter { min-height: 44px; padding: 6px 14px; font-size: 13px; }
 #card-filter.active { color: #ffe280; background: #31547e; }
 .collection-grid .collection-price, .collection-grid .sort-label {

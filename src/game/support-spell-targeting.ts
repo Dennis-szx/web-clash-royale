@@ -97,7 +97,7 @@ function healValue(
     return 0;
   const fighting = enemies.some(
     (enemy) =>
-      !hiddenSpellTarget(enemy) && hits(entity, enemy) && close(entity, enemy),
+      !hiddenSpellTarget(enemy, rulesVersion) && hits(entity, enemy) && close(entity, enemy),
   );
   const dwell =
     !entity.active || fighting || entity.speed <= 0
@@ -145,7 +145,7 @@ function cloneValue(
     if (p.remaining + p.elapsed + 1e-8 >= poison.damageInterval) return 0;
   const engaged = enemies.some(
     (enemy) =>
-      !hiddenSpellTarget(enemy) &&
+      !hiddenSpellTarget(enemy, rulesVersion) &&
       hits(entity, enemy) &&
       close(entity, enemy, 1),
   );
@@ -190,7 +190,7 @@ function cloneValue(
     return 0;
   const exposed = enemies.some((enemy) => {
     if (
-      hiddenSpellTarget(enemy) ||
+      hiddenSpellTarget(enemy, rulesVersion) ||
       enemy.dash ||
       enemy.damage <= 0 ||
       !hits(enemy, entity) ||

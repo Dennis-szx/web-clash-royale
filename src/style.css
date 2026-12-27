@@ -4028,6 +4028,14 @@ body.in-replay {
     color: #c3d6ee;
   }
 }
+/* The short elixir meter is taller relative to its width. Keep its caption
+   and the lifted top row of cards inside short landscape viewports. */
+@media (orientation: landscape) and (max-height: 320px) {
+  .in-battle:not(.in-replay) .hand { row-gap: 12px; }
+  .in-battle:not(.in-replay) .hand-row { gap: 3px; }
+  .in-battle:not(.in-replay) .elixir-row { margin-block: 0; }
+  .in-battle:not(.in-replay) .deploy-hint { font-size: 10px; }
+}
 /* Reserve room for three tools and at least one ability on a narrow
    landscape stage. Replay has a separate layout for its timeline. */
 @media (orientation: landscape) and (max-height: 540px) {

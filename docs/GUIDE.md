@@ -40,7 +40,7 @@ The lobby loads shared graphics and each match loads the art it needs. In **Batt
 
 **Preview an upgrade.** In **Upgrades** or a card’s details, compare the next level’s stats and see how copies, Wild Cards, gold, and gems affect your balances. If you’re short, **Preview** shows exactly what you need. Only **Confirm upgrade** spends resources.
 
-**Find a card.** In **Cards**, press Enter or ↓ in the search box to focus a result. Use arrow keys to move between cards, Home and End to jump to the first and last, or ↑ in the top row to return to search. Filter by **Variable** elixir for Mirror and Spirit Empress. Spirit Empress also appears under both 3 and 6 elixir. If you selected a deck slot, tap **Cancel** beside the search shortcut to inspect cards again without losing your place.
+**Find a card.** In **Cards**, press Enter or ↓ in the search box to focus a result. When replacing a card, search and filters jump to the first match outside your deck if available. Tap the × in the search box to clear just the name and keep your filters. Use arrow keys to move between cards, Home and End to jump to the first and last, or ↑ in the top row to return to search. Filter by **Variable** elixir for Mirror and Spirit Empress. Spirit Empress also appears under both 3 and 6 elixir. If you selected a deck slot, tap **Cancel** beside the search shortcut to inspect cards again without losing your place.
 
 **Inspect a deck card.** In **Cards**, select a slot and tap **Info**. You can compare forms, upgrade the card or try it in practice. **Back to deck** restores your selection and collection search.
 
@@ -84,7 +84,9 @@ See [audit follow-up](AUDIT-FOLLOWUP.md) for measurements and remaining device t
 
 ## Practice rewind
 
-Start **Practice a Deck** and pause after the opening countdown. Use **Undo last play** to return to the moment before your last card. You can undo up to five successful plays, one at a time. Invalid placements leave the history intact.
+Start **Practice a Deck** and pause after the opening countdown. Use **Undo last play** or press `Ctrl+Z` (`⌘Z` on Mac) during practice to pause just before your last card or ability. Invalid placements leave your history intact.
+
+After two or more plays, choose a portrait under **Rewind to before a play** to undo that play and everything after it. The last five plays appear from oldest to newest. A star marks an ability. Rewinding keeps the game paused so you can plan your next move.
 
 Use **Set checkpoint** to save a position. Resume, try a move, then pause and choose **Retry from** to try another approach. The game restores both hands, elixir, the arena and the AI's decision timing. It stays paused until you resume, keeping your selected speed.
 

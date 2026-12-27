@@ -9,6 +9,7 @@ interface Checkpoint {
 
 interface PlayCheckpoint extends Checkpoint {
   card: CardId;
+  ability: boolean;
 }
 
 /** One practice attempt owns its history. Capture only on player input, never
@@ -21,7 +22,16 @@ export class PracticeRewind {
 
   get lastPlay() {
     const play = this.plays.at(-1);
-    return play && { tick: play.tick, card: play.card };
+    return play && { tick: play.tick, card: play.card, ability: play.ability };
+  }
+
+  /** Oldest first, including distinct inputs made on the same battle tick. */
+  get recentPlays() {
+    return this.plays.map(({ tick, card, ability }) => ({
+      tick,
+      card,
+      ability,
+    }));
   }
 
   get savedTick() {
@@ -47,7 +57,7 @@ export class PracticeRewind {
     const before = this.capture();
     const result = this.battle.activateAbility("blue", card);
     if (result.ok) {
-      this.plays.push({ ...before, card });
+      this.plays.push({ ...before, card, ability: true });
       if (this.plays.length > 5) this.plays.shift();
     }
     return result;
@@ -58,7 +68,7 @@ export class PracticeRewind {
     const before = this.capture();
     const result = this.battle.play("blue", slot, x, y);
     if (result.ok) {
-      this.plays.push({ ...before, card });
+      this.plays.push({ ...before, card, ability: false });
       if (this.plays.length > 5) this.plays.shift();
     }
     return result;
@@ -68,10 +78,16 @@ export class PracticeRewind {
     this.saved = this.capture();
   }
 
-  undo() {
-    if (this.battle.winner) return false;
-    const previous = this.plays.pop();
-    if (!previous) return false;
+  undo(count = 1) {
+    if (
+      this.battle.winner ||
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > this.plays.length
+    )
+      return false;
+    const previous = this.plays[this.plays.length - count];
+    this.plays.length -= count;
     // Multiple cards can be played on one tick. Time alone cannot order them.
     if (this.saved && this.saved.actionCount > previous.actionCount)
       this.saved = undefined;

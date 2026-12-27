@@ -328,10 +328,26 @@ export function readProfileUpdate(current: Profile): Profile | null {
   return storageAvailable ? readProfile(false, current) : null;
 }
 
+// If the initial read was blocked, this session's default profile may be
+// hiding an existing save. Never overwrite that save when access returns.
+let missedInitialRead = false;
 function readProfile(recover: boolean, current?: Profile): Profile | null {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (!raw) return null;
+    raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (recover && missedInitialRead) {
+      missedInitialRead = false;
+      storageAvailable = true;
+    }
+  } catch {
+    if (recover) {
+      missedInitialRead = true;
+      storageAvailable = false;
+    }
+    return null;
+  }
+  if (!raw) return null;
+  try {
     // Compare the live state, since edits may have mutated nested arrays in place.
     const local = current && JSON.stringify(current);
     if (raw === local) return null;
@@ -546,7 +562,9 @@ export let storageAvailable = true;
 export function saveProfile(p: Profile) {
   const previous = storageAvailable;
   try {
+    if (missedInitialRead && localStorage.getItem(PROFILE_STORAGE_KEY) !== null) return;
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(p));
+    missedInitialRead = false;
     storageAvailable = true;
   } catch {
     storageAvailable = false;

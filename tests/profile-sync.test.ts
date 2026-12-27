@@ -124,3 +124,34 @@ it("skips equivalent snapshots but detects in-place deck edits and later externa
   expect(readProfileUpdate(profile)).toEqual(latest);
   expect(write).not.toHaveBeenCalled();
 });
+
+function startWithBlockedStorage() {
+  const read = vi.spyOn(localStorage, "getItem").mockImplementationOnce(() => {
+    throw new DOMException("Storage blocked", "SecurityError");
+  });
+  const session = loadProfile();
+  read.mockRestore();
+  expect(storageAvailable).toBe(false);
+  return session;
+}
+
+it("reports session-only progress at startup without overwriting an unreadable profile", () => {
+  const saved = { ...loadProfile(), name: "Returning player", trophies: 900 };
+  data.set(PROFILE_STORAGE_KEY, JSON.stringify(saved));
+  const session = startWithBlockedStorage();
+
+  // Even if access returns, this session started without the existing save.
+  saveProfile(session);
+  expect(storageAvailable).toBe(false);
+  expect(write).not.toHaveBeenCalled();
+  expect(loadProfile()).toEqual(saved);
+  expect(storageAvailable).toBe(true);
+});
+
+it("can save a new profile once blocked browser storage becomes accessible", () => {
+  const session = startWithBlockedStorage();
+  session.name = "New player";
+  saveProfile(session);
+  expect(storageAvailable).toBe(true);
+  expect(readSavedProfile()).toEqual(session);
+});

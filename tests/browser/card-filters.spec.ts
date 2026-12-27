@@ -159,7 +159,11 @@ test("a search jumps to matches and the keyboard follows the filtered grid after
   await expect(page.locator('[data-collection="mirror"]')).toHaveAttribute("data-card-cost", "?");
   await expect(page.locator('[data-collection="spirit-empress"]')).toHaveAccessibleName(/3 or 6 elixir/);
   await search.fill("fire");
-  await search.press("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(search).toHaveValue("fire");
+  await expect(cost).toHaveValue("variable");
   await expect(page.locator("#clear-collection-filters")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(search).toBeFocused();
@@ -238,4 +242,53 @@ test("variable prices stay consistent between filters, replacements and the deck
   await expect(cost).toHaveValue("variable");
   await curve.scrollIntoViewIfNeeded();
   await page.screenshot({path: info.outputPath("variable-curve.png")});
+});
+
+test("applying filters in replacement mode reveals the first usable card above the footer", async ({page}) => {
+  await page.setViewportSize({width: 640, height: 320});
+  await page.locator('[data-edit-slot="0"]').click();
+  await page.locator("#card-filter").click();
+  await page.locator('[data-choice="Common"]').click();
+  await page.locator("#filter-apply").press("Enter");
+  const available = page.locator("[data-collection]:not(.in-deck)").first();
+  await expect(available).toBeFocused();
+  const visible = () => available.evaluate(card => {
+    const row = card.parentElement!.getBoundingClientRect();
+    const top = document.querySelector(".modal-heading")!.getBoundingClientRect().bottom;
+    const bottom = document.querySelector(".builder-footer")!.getBoundingClientRect().top;
+    return row.top >= top && row.bottom <= bottom;
+  });
+  await expect.poll(visible).toBe(true);
+  await page.keyboard.press("End");
+  await expect(page.locator("[data-collection]").last()).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(page.locator("[data-collection]").first()).toBeFocused();
+});
+
+test("clearing only the card name keeps filters, sort, selection and artwork", async ({page}) => {
+  const slot = page.locator('[data-edit-slot="0"]');
+  const search = page.locator("#card-search");
+  const clear = page.getByRole("button", {name: "Clear card search"});
+  const freeze = page.locator('[data-collection="freeze"]');
+  const art = await freeze.elementHandle();
+  await slot.click();
+  await page.locator('[data-filter="spell"]').click();
+  await page.locator("#collection-cost").selectOption("4");
+  await page.locator("#collection-order").selectOption("name");
+  await page.locator("#card-filter").click();
+  await page.locator('[data-choice="Epic"]').click();
+  await page.locator("#filter-apply").click();
+  await search.fill("free");
+  await expect(page.locator("[data-collection]")).toHaveCount(1);
+  await clear.click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(clear).toBeHidden();
+  await expect(page.locator("#active-card-filters")).toHaveText("Epic");
+  await expect(page.locator('[data-filter="spell"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#collection-cost")).toHaveValue("4");
+  await expect(page.locator("#collection-order")).toHaveValue("name");
+  await expect(slot).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-collection]")).toHaveCount(2);
+  expect(await art!.evaluate(el => el.isConnected)).toBe(true);
 });

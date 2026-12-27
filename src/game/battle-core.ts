@@ -71,6 +71,7 @@ import {
   HIT_RESPONSE_RULES,
   PROJECTILE_HEIGHT_RULES,
   CURRENT_RULES,
+  TARGET_AVAILABILITY_RULES,
   RIDER_AND_ABILITY_RULES,
   LEVEL_EFFECT_RULES,
   HEALING_RULES,
@@ -93,6 +94,7 @@ import {
   type MatchPacing,
 } from "./match-pacing";
 import { lightningDamage, lightningRules } from "./strike-spells";
+import { hiddenTarget, outsideCombat } from "./target-availability";
 import { selectLightningTarget } from "./lightning-strikes";
 import { tornadoPull } from "./tornado-pull";
 import {
@@ -1629,7 +1631,8 @@ export class Battle {
     const extra = c.kind === "building" ? 1.05 : 0.35;
     for (let i = 0; i < entities.length; i++) {
       const e = entities[i];
-      if (e.hp > 0 && e.kind !== "troop" && distLt(e.x, e.y, x, y, e.radius + extra))
+      if (e.hp > 0 && e.kind !== "troop" && (!e.banner || this.rulesVersion < TARGET_AVAILABILITY_RULES) &&
+          distLt(e.x, e.y, x, y, e.radius + extra))
         return { ok: false, reason: "That space is occupied by a building." };
     }
     return { ok: true, reason: "" };
@@ -3165,15 +3168,19 @@ export class Battle {
       else if (meta?.card !== entity.card)
         meta = this.#metadata[entity.card];
       entityMeta[i] = meta;
+      const excluded = outsideCombat(entity);
       if (kind !== "tower") {
         if (meta) stepFlags |= meta.flags;
         if (kind === "troop") stepFlags |= STEP_HAS_TROOPS;
-        if (entity.burrow !== undefined || entity.tunneling) hasBurrow = true;
+        // Retained locks and in-flight shots bypass the spatial index.
+        if (entity.burrow !== undefined ||
+            (this.rulesVersion >= TARGET_AVAILABILITY_RULES ? excluded : entity.tunneling))
+          hasBurrow = true;
         if (entity.targetScoreBias !== undefined) hasScoreBias = true;
       }
       if (!hasBuffed && (entity.rage || entity.slow || entity.heal || entity.poison))
         hasBuffed = true;
-      const alive = entity.hp > 0 && !entity.banner && !entity.tunneling && entity.rerollStart === undefined;
+      const alive = entity.hp > 0 && !excluded;
       if (entity.hp <= 0) hasDeaths = true;
       const flags =
         (entity.air ? 1 : 0) | (kind === "tower" ? 2 : 0) | (alive ? 0 : 4);
@@ -3941,6 +3948,7 @@ export class Battle {
             area.radius,
             this.entities,
             struck,
+            this.rulesVersion,
           );
           if (target) {
             struck.push(target.id);
@@ -4030,6 +4038,7 @@ export class Battle {
               entity.hp > 0 &&
               entity.team !== area.team &&
               !entity.dash &&
+              (this.rulesVersion < TARGET_AVAILABILITY_RULES || !outsideCombat(entity)) &&
               distLt(entity.x, entity.y, area.x, area.y, area.radius + entity.radius)
             ) {
               area.struck.push(entity.id);
@@ -4353,7 +4362,7 @@ export class Battle {
     this.projectiles = this.projectiles.filter((p) => p.remaining > 0);
   }
   private validTarget(e: Entity, target: Entity) {
-    if (target.tunneling || target.rerollStart !== undefined || target.banner || target.hp <= 0 || target.team === e.team || (target.invisibleUntil ?? 0) > this.time) return false;
+    if (outsideCombat(target) || target.hp <= 0 || target.team === e.team || (target.invisibleUntil ?? 0) > this.time) return false;
     if ((!this.stepActive || this.stepHasBurrow) && this.isHidden(target))
       return false;
     if (e.card === "tower") return true;
@@ -4770,7 +4779,7 @@ export class Battle {
       const candidate = candidates[i];
       if (
         candidate.hp <= 0 || (candidate.invisibleUntil ?? 0) > this.time ||
-        (candidate.deploy <= 0 && candidate.burrow?.phase === "hidden") ||
+        hiddenTarget(candidate, this.rulesVersion) ||
         candidate.team === e.team ||
         (meta?.isCharger && passedRider(e, candidate, this.rulesVersion)) ||
         (candidate.air && !hitsAir) ||
@@ -4864,7 +4873,7 @@ export class Battle {
     }
   }
   private isHidden(e: Entity) {
-    return e.tunneling || e.rerollStart !== undefined || !!e.banner || (e.deploy <= 0 && e.burrow?.phase === "hidden");
+    return hiddenTarget(e);
   }
   private outsideEnemyBounds(e: Entity, isBlue: boolean, reach: number) {
     return e.y + reach < (isBlue ? this.redIndex.minY : this.blueIndex.minY) ||
@@ -8095,7 +8104,7 @@ export class Battle {
     this.hurt(target,amount,decay,bypassHidden,bypassDash,source);
   }
   private hurt(e: Entity, amount: number, decay = false, bypassHidden = false, bypassDash = false, source?:HitSource) {
-    if (e.tunneling || e.rerollStart !== undefined || e.banner || e.hp <= 0 || (!decay && ((!bypassHidden && this.isHidden(e)) || (!bypassDash && e.dash)))) return;
+    if (outsideCombat(e) || e.hp <= 0 || (!decay && ((!bypassHidden && this.isHidden(e)) || (!bypassDash && e.dash)))) return;
     if (!decay && (e.invincibleUntil??0)>this.time) return;
     if(!decay && amount>0 && e.veil) {
       e.veil=undefined;

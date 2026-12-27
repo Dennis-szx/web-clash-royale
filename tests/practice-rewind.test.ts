@@ -77,6 +77,33 @@ describe("practice rewind", () => {
     expect(rewind.undo()).toBe(false);
   });
 
+  it("rewinds directly to an earlier play, preserving a mark at the same position", () => {
+    const b = new Battle({ seed: 5 });
+    const rewind = new PracticeRewind(b);
+    b.players.blue.elixir = 10;
+    const original = state(b);
+    expect(rewind.play(0, 4, 22).ok).toBe(true);
+    rewind.mark();
+    const marked = state(b);
+    expect(rewind.play(1, 13, 22).ok).toBe(true);
+    advance(b, 180);
+    expect(rewind.play(2, 9, 20).ok).toBe(true);
+    const current = state(b);
+    for (const count of [0, -1, 1.5, NaN, 4]) {
+      expect(rewind.undo(count)).toBe(false);
+      expect(state(b)).toEqual(current);
+    }
+    expect(rewind.recentPlays.map((play) => play.tick)).toEqual([0, 0, 180]);
+    expect(rewind.undo(2)).toBe(true);
+    expect(state(b)).toEqual(marked);
+    expect(rewind.atCheckpoint).toBe(true);
+    expect(rewind.recentPlays).toHaveLength(1);
+    expect(rewind.undo()).toBe(true);
+    expect(state(b)).toEqual(original);
+    expect(rewind.savedTick).toBeUndefined();
+    expect(rewind.recentPlays).toHaveLength(0);
+  });
+
   it("keeps at most five undo points, with no captures on idle steps", () => {
     const b = new Battle({ seed: 23 });
     const capture = vi.spyOn(b, "capturePracticeCheckpoint");

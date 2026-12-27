@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { CARD_MAP, type CardId } from "../../src/game/cards";
+import { deployPracticeTroop } from "./practice-play";
 
 test.use({
   storageState: { cookies: [], origins: [] },
@@ -151,6 +152,97 @@ test("practice checkpoint restores the board, allows an undo and retains only th
   ).toHaveLength(0);
   expect(errors).toEqual([]);
 });
+test("recent practice plays support direct rewind, keyboard undo and touch", async ({
+  page,
+}, info) => {
+  test.setTimeout(150000);
+  await page.locator(".mode-select").click();
+  await page.locator("#choose-practice-opponent").click();
+  await page.locator("#practice-pace").selectOption("seven");
+  await page.locator("#start-practice").click();
+  await active(page);
+  const original = await state(page);
+  await deployPracticeTroop(page);
+  const first = (await state(page)).lastPlayed;
+  for (let i = 0; i < 4; i++) await deployPracticeTroop(page);
+  await page.locator("#pause-button").click();
+  const choices = page.locator(".rewind-history button");
+  await expect(choices).toHaveCount(5);
+  await expect(choices.first()).toHaveAccessibleName(/Undo 5 plays/);
+  await expect(choices.last()).toHaveAccessibleName(/Undo 1 play$/);
+  for (const size of [
+    page.viewportSize()!,
+    { width: 320, height: 568 },
+    { width: 520, height: 640 },
+    { width: 568, height: 320 },
+  ]) {
+    await page.setViewportSize(size);
+    await choices.last().scrollIntoViewIfNeeded();
+    await expect(choices.first()).toBeInViewport({ ratio: 1 });
+    await expect(choices.last()).toBeInViewport({ ratio: 1 });
+    expect(
+      await choices.evaluateAll((buttons) =>
+        buttons.every((button) => {
+          const rect = button.getBoundingClientRect();
+          const panel = button.closest("fieldset")!.getBoundingClientRect();
+          return (
+            rect.width >= 44 &&
+            rect.left >= panel.left &&
+            rect.right <= panel.right
+          );
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      await page
+        .locator(".pause-scroll")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    if (size.width !== 568)
+      await page.screenshot({
+        path: info.outputPath(`practice-plays-${size.width}.png`),
+      });
+  }
+  await page.locator("#practice-mark").click();
+  if (info.project.use.hasTouch) await choices.nth(1).tap();
+  else await choices.nth(1).click();
+  await expect(page.locator("#practice-rewind-note")).toContainText(
+    "checkpoint was cleared",
+  );
+  await expect(choices).toHaveCount(0);
+  await expect(page.locator("#resume-button")).toBeFocused();
+  expect(await state(page)).toMatchObject({ lastPlayed: first, paused: true });
+  await page.keyboard.press("Control+Shift+z");
+  expect((await state(page)).lastPlayed).toBe(first);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#practice-undo")).toBeDisabled();
+  expect(await state(page)).toMatchObject({
+    lastPlayed: null,
+    hand: original.hand,
+    paused: true,
+  });
+  await page.locator("#resume-button").click();
+  await deployPracticeTroop(page);
+  const retryFirst = (await state(page)).lastPlayed;
+  await deployPracticeTroop(page);
+  await page.keyboard.down("Control");
+  await page.keyboard.down("z");
+  await page.keyboard.down("z");
+  await page.keyboard.up("z");
+  await page.keyboard.up("Control");
+  expect(await state(page)).toMatchObject({
+    lastPlayed: retryFirst,
+    paused: true,
+  });
+  await page.keyboard.press("Meta+z");
+  expect(await state(page)).toMatchObject({
+    lastPlayed: null,
+    hand: original.hand,
+    paused: true,
+  });
+  expect((await profile(page)).history).toEqual([]);
+});
+
 for (const variant of ["ranked", "daily"])
   test(variant + " battles do not expose rewind", async ({ page }) => {
     if (variant === "daily") {
@@ -159,6 +251,8 @@ for (const variant of ["ranked", "daily"])
       await page.locator("#start-daily-practice").click();
     } else await page.locator("#battle-button").click();
     await active(page);
+    await page.keyboard.press("Control+z");
+    expect((await state(page)).paused).toBe(false);
     await page.locator("#pause-button").click();
     await expect(page.locator("#resume-button")).toBeVisible();
     await expect(page.locator(".practice-rewind")).toHaveCount(0);

@@ -164,7 +164,7 @@ export function createKingDefense(
   }
   let health: ReturnType<typeof createWindupHealth> | undefined;
   const getHealth = () =>
-    (health ??= createWindupHealth(projectiles, entities));
+    (health ??= createWindupHealth(projectiles, entities, version));
   let lumberjacks: Entity[] | undefined;
   let attempts: typeof EMPTY_ATTEMPTS = EMPTY_ATTEMPTS;
   if (king) {

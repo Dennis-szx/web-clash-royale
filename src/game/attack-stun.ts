@@ -1,4 +1,5 @@
 import { attackRadius, attackReach, minimumAttackDistance } from "./attack-range";
+import { hiddenTarget } from "./target-availability";
 import { CURRENT_RULES } from "./match-pacing";
 import { cardsForRules, CARD_MAP } from "./cards";
 import { chargeRange } from "./charge";
@@ -30,7 +31,7 @@ export function resumeAttackTarget(body: Entity, candidates: readonly Entity[], 
   let bestScore = Infinity;
   for (const candidate of candidates) {
     if (candidate.team === body.team || candidate.hp <= 0 ||
-        (candidate.deploy <= 0 && candidate.burrow?.phase === "hidden") ||
+        hiddenTarget(candidate, version) ||
         (candidate.air && card && !card.hitsAir) ||
         (card?.buildingsOnly && candidate.kind === "troop"))
       continue;

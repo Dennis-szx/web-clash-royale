@@ -1,6 +1,10 @@
 # APK comparison · 17.456.261206
 
-## Current status · rules 139
+## Current status · rules 140
+
+Attackers now ignore the Goblin banner, Mighty Miner while tunneling and the Barbarian inside Rowdy Reroll when retaining or choosing targets. Lightning skips these targets and a newly cast Freeze cannot follow an underground Miner across the arena. The banner no longer blocks placement. These changes align the browser’s targeting checks with its existing damage immunity. The [targeting tests](../tests/target-availability.test.ts) also check rules 139 playback. Friendly battles require protocol 85.
+
+### Rules 139
 
 Each Miner deployment now produces one Miner. A tunnel that finished within the arrival tolerance could retain a tiny fraction of a tick and deliver a second Miner on the next step. The [arrival tests](../tests/miner.test.ts) cover both teams and preserve the original result when playing older recordings. Friendly battles require protocol 84.
 

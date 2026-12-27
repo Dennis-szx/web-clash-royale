@@ -45,7 +45,7 @@ export function tornadoSpellTarget(
       e.team !== team &&
       (e.kind === "troop" || (native && e.kind === "building")) &&
       !e.dash &&
-      !hiddenSpellTarget(e),
+      !hiddenSpellTarget(e, rulesVersion),
   );
   const canFinish = finisher?.canFinishWithTornado(boosted);
   if (!enemies.length && !canFinish) return;

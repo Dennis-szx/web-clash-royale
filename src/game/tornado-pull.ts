@@ -261,7 +261,7 @@ export function resolveWindup(
     if (canPause && (frame.stun > 0 || impactStun > 0)) paused = true;
     else {
       if (paused) {
-        const fresh = resumeAttackTarget(projected ?? { ...attacker, ...position }, candidates);
+        const fresh = resumeAttackTarget(projected ?? { ...attacker, ...position }, candidates, version);
         if (!fresh) return { position, cancelledStep: step };
         if (fresh.id !== target.id && attacker.squadSlot !== undefined) {
           const actor = projected ?? { ...attacker, ...position };

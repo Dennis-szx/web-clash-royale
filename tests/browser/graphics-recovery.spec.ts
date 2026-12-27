@@ -156,6 +156,42 @@ test("real context loss blocks lobby starts and a dismissed solo pause cannot ad
   expect((await saved(page)).history).toEqual([]);
 });
 
+test("graphics loss cannot focus surrender or spend a hero ability behind the warning", async ({
+  page,
+}) => {
+  await page.addInitScript(key => {
+    Math.random = () => 0;
+    localStorage.setItem(key, JSON.stringify({
+      version: 1, seenTutorial: true, sound: false, music: false, hero: "knight", history: [],
+      deck: ["knight", "archers", "giant", "musketeer", "wizard", "fireball", "arrows", "goblins"],
+    }));
+  }, key);
+  await page.goto("/");
+  await page.locator("#battle-button").click();
+  await waitForOpening(page);
+  await page.locator('#hand [data-native-card="knight"]').click();
+  const point = await page.evaluate(() => (window as any).__arena.project(4, 23));
+  await page.mouse.click(point.x, point.y);
+  const ability = page.locator('[data-ability="knight"]');
+  await expect(ability).toBeEnabled({ timeout: 18000 });
+  await lose(page);
+  await expect(page.locator("#graphics-pause-note")).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await state(page)).toMatchObject({ winner: null, paused: true });
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#graphics-warning")).toBeVisible();
+  const frozen = await freeze(page);
+  await expect(ability).toBeDisabled();
+  await ability.dispatchEvent("click");
+  expect((await state(page)).actions).toBe(frozen.actions);
+  await page.keyboard.press("Space");
+  await restore(page);
+  await expect(page.locator("#resume-button")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(ability).toBeEnabled();
+  expect((await saved(page)).history).toHaveLength(0);
+});
+
 test("restoring graphics preserves a manually paused solo battle and its resume focus", async ({
   page,
 }) => {

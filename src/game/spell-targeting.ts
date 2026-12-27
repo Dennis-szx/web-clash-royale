@@ -1,3 +1,4 @@
+import { hiddenTarget } from "./target-availability";
 import { CURRENT_RULES } from "./match-pacing";
 import {
   appendDirectShots,
@@ -41,8 +42,7 @@ export interface SpellTarget extends Point {
 }
 export const spellContains = (a: Point, b: Point, radius: number) =>
   (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < radius ** 2;
-export const hiddenSpellTarget = (e: Entity) =>
-  e.deploy <= 0 && e.burrow?.phase === "hidden";
+export const hiddenSpellTarget = hiddenTarget;
 
 export const spellPointKey = (x: number, y: number) =>
   Math.round(x * 1000) * 32768 + Math.round(y * 1000);
@@ -192,7 +192,7 @@ export function damageSpellTarget(
       hasApproachRunner = true;
     if (
       e.team !== team &&
-      !hiddenSpellTarget(e) &&
+      !hiddenSpellTarget(e, rulesVersion) &&
       !e.dash &&
       (!e.air || rules.hitsAir)
     ) {
@@ -302,7 +302,7 @@ export function damageSpellTarget(
       path = motionPath(e);
       if (path) {
         hasMotions = true;
-        health ??= createWindupHealth(projectiles, entities);
+        health ??= createWindupHealth(projectiles, entities, rulesVersion);
         survival = health.survival(e, motionPath.frames(e)!, areas);
       }
     }

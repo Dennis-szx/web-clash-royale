@@ -1,16 +1,17 @@
 import { lightningDamage, lightningRules } from "./strike-spells";
 import { COMBAT_STEP } from "./combat";
 import type { AreaEffect, Entity, Point, Projectile, Team } from "./engine";
+import { hiddenTarget } from "./target-availability";
 import { CURRENT_RULES, STRIKE_RULES } from "./match-pacing";
 import { damagePacketOrder, type DamagePacket } from "./projectile-impacts";
 import { healthPackets, type HealthPacket } from "./status-health";
 
 const lightning = lightningRules(CURRENT_RULES);
 const archived = lightningRules(STRIKE_RULES - 1);
-const eligible = (e: Entity, team: Team, struck: readonly number[]) =>
+const eligible = (e: Entity, team: Team, struck: readonly number[], version = CURRENT_RULES) =>
   e.hp > 0 &&
   e.team !== team &&
-  !(e.deploy <= 0 && e.burrow?.phase === "hidden") &&
+  !hiddenTarget(e, version) &&
   !struck.includes(e.id);
 const order = (a: Entity, b: Entity) => b.hp - a.hp || a.id - b.id;
 const contains = (point: Point, e: Point, radius: number, bodyRadius: number) => {
@@ -33,16 +34,14 @@ export function selectLightningTarget(
   radius: number,
   entities: readonly Entity[],
   struck: readonly number[],
+  version = CURRENT_RULES,
 ) {
   let best: Entity | undefined;
   for (let i = 0; i < entities.length; i++) {
     const e = entities[i];
     if (
-      e.hp <= 0 ||
-      e.team === team ||
-      (e.deploy <= 0 && e.burrow?.phase === "hidden") ||
+      !eligible(e, team, struck, version) ||
       (best && (e.hp < best.hp || (e.hp === best.hp && e.id > best.id))) ||
-      struck.includes(e.id) ||
       !contains(point, e, radius, e.radius)
     )
       continue;
@@ -133,6 +132,7 @@ function projectAreas(
   eventsFor: (body: Entity) => readonly HealthPacket[],
   positionAt?: (body: Entity, step: number, area: number) => Point,
   throughStep = Infinity,
+  version = CURRENT_RULES,
 ): Projection {
   const result: Projection = { strikes: [], packets: new Map() };
   const live: { area: AreaEffect; index: number }[] = [];
@@ -155,7 +155,7 @@ function projectAreas(
     .filter((e) =>
       slots.some(
         ({ area, step, index }) =>
-          eligible(e, area.team, area.struck ?? []) &&
+          eligible(e, area.team, area.struck ?? [], version) &&
           contains(
             area,
             positionAt ? positionAt(e, step, index) : e,
@@ -198,6 +198,7 @@ function projectAreas(
       slot.area.radius,
       bodies,
       history,
+      version,
     );
     if (!target) continue;
     history.push(target.id);
@@ -231,8 +232,9 @@ export function projectLightningDamage(
   eventsFor: (body: Entity) => readonly HealthPacket[],
   positionAt: (body: Entity, step: number, area: number) => Point,
   throughStep = Infinity,
+  version = CURRENT_RULES,
 ) {
-  return projectAreas(entities, areas, eventsFor, positionAt, throughStep);
+  return projectAreas(entities, areas, eventsFor, positionAt, throughStep, version);
 }
 
 /** Shared Lightning plan. The default holds positions fixed; a supplied
@@ -268,7 +270,7 @@ export function createLightningPlan(
   let index = area ? current.findIndex((a) => a.id === area.id) : -1;
   if (index < 0) index = current.length;
   const ordered = projectHealth ? [] : entities
-    .filter((e) => eligible(e, team, template.struck ?? []))
+    .filter((e) => eligible(e, team, template.struck ?? [], version))
     .sort(order);
   const single = current.length === 0 || (current.length === 1 && index === 0);
   const steps = !projectHealth && single ? lightningStrikeSteps(template) : undefined;
@@ -319,7 +321,7 @@ export function createLightningPlan(
     } else {
       const combined = current.slice();
       combined[index] = proposed;
-      result = projectAreas(entities, combined, eventsFor);
+      result = projectAreas(entities, combined, eventsFor, undefined, Infinity, version);
     }
     const selection = {
       ...result,

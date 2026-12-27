@@ -62,7 +62,7 @@ import { dailyPractice, recordedDailyDate, dailyPracticeResults } from "./ui/dai
 import { DeckEditHistory, copyDeckSelection } from "./ui/deck-edit-history";
 import { collectionCards, cardRarities, cardTraits, emptyFilters, collectionArena, type CardFilters, type CardTrait } from "./ui/card-collection";
 import type { CollectionKind, CollectionOrder, CollectionQuery } from "./ui/card-collection";
-import { bindCollectionNavigation } from "./ui/collection-navigation";
+import { bindCollectionNavigation, focusFirstCollectionResult } from "./ui/collection-navigation";
 import { historyMatches, historyResults, type HistoryQuery } from "./ui/battle-history";
 import "./ui/fonts.css";
 import "./style.css";
@@ -884,6 +884,7 @@ function syncGraphicsStatus() {
     if (!graphicsAvailable && !note) {
       note = document.createElement("p");
       note.id = "graphics-pause-note";
+      note.tabIndex = -1;
       note.className = "room-note";
       note.setAttribute("role", "status");
       resume.after(note);
@@ -893,6 +894,8 @@ function syncGraphicsStatus() {
         ? "Graphics restored. Resume when ready."
         : message;
       if (note.textContent !== text) note.textContent = text;
+      if (graphicsAvailable && document.activeElement === note)
+        resume.focus({ preventScroll: true });
     }
   }
 }
@@ -3672,6 +3675,11 @@ function showAbilityStatus(id: Hero | Champion, status: AbilityStatus, button?: 
     node.style.setProperty("--ability-fill", fill);
 }
 
+function abilityInputBlocked() {
+  return !graphicsAvailable || paused || intro.clock.blocking ||
+    (multiplayer && !network.canPlay);
+}
+
 function abilityButton(id: Hero | Champion) {
   const existing = abilityButtons.get(id);
   if (existing) return existing;
@@ -3683,7 +3691,7 @@ function abilityButton(id: Hero | Champion) {
   button.title = `${CARD_MAP[id].name} — ${name}, ${cost} elixir`;
   button.setAttribute("aria-label", button.title);
   button.onclick = () => {
-    if (paused || intro.clock.blocking || screen !== "battle") return;
+    if (screen !== "battle" || battle.winner || abilityInputBlocked()) return;
     if (multiplayer) network.play(id, 9, 16, true);
     else {
       const result = practiceRewind ? practiceRewind.activate(id) : battle.activateAbility("blue", id);
@@ -3714,7 +3722,7 @@ function updateAbilities() {
     const button = abilityButton(id);
     ready.add(id);
     setAttribute(button,"aria-label",button.title + ", queue before deployment");
-    button.toggleAttribute("disabled", paused || !canAfford(battle.players.blue.elixir, heroes[id].cost));
+    button.toggleAttribute("disabled", abilityInputBlocked() || !canAfford(battle.players.blue.elixir, heroes[id].cost));
   }
   if (active) for (const unit of battle.entities) {
     const id = unit.hero ?? unit.card;
@@ -3790,7 +3798,7 @@ function updateAbilities() {
       spent && !seconds ? ", used" : pending ? (unit.cubeScanAt !== undefined ? ", waiting for a slowed enemy" : unit.hurlPending ? ", waiting for an enemy troop" : ", waiting for a ground target") : seconds ? `, ${seconds} seconds left` : boost ? `, +${boost} ${boost === 1 ? "level" : "levels"}` : towerInRange ? ", Crown Tower in range" :
       remaining ? `, ${remaining} ${remaining===1 ? "use" : "uses"} left` : "";
     setAttribute(button, "aria-label", button.title + hint + cookingHint);
-    button.toggleAttribute("disabled", paused || !actor || !canAfford(battle.players.blue.elixir, definition.cost));
+    button.toggleAttribute("disabled", abilityInputBlocked() || !actor || !canAfford(battle.players.blue.elixir, definition.cost));
   }
   if (effect && battle.hero)
     showAbilityStatus(battle.hero, effect);
@@ -4299,8 +4307,7 @@ function restorePracticePresentation() {
   announcements.reset();
   audio.stopEffects();
   restoreBattlePresentation();
-  setText(handCaptionEl, "Select a card, then tap your side of the arena");
-  setText($("#deploy-hint"), "Select a card to deploy");
+  resetDeploymentHints();
   updateBattleUI(true);
 }
 function newDealButton() {
@@ -4345,7 +4352,7 @@ function showBattlePause() {
           <button class="secondary-button" id="pause-help">${icon("scroll-text")} How to play</button>
           <button class="secondary-button" id="inspect-battle-deck">${icon("layers-2")} Inspect battle deck</button>
         </div>
-        <button class="text-button" id="surrender-button">Leave battle</button>
+        <button class="text-button" id="surrender-button" aria-label="Leave battle" aria-describedby="leave-consequence">Leave battle <small id="leave-consequence">Counts as a loss</small></button>
       </div>
     </div>`,
     "pause",
@@ -4386,7 +4393,9 @@ function showBattlePause() {
     closeModal();
     updateBattleUI();
   };
-  $(graphicsAvailable ? "#resume-button" : "#surrender-button").focus();
+  // A graphics interruption can happen while the player is pressing Enter.
+  // Keep focus away from the irreversible surrender action.
+  $(graphicsAvailable ? "#resume-button" : "#graphics-pause-note").focus();
 }
 function showBattleDeck(back: () => void) {
   if (screen !== "battle" || multiplayer || !paused || battle.winner) return;
@@ -6975,8 +6984,7 @@ function showCollectionFilter(opener: HTMLElement, grid: HTMLElement) {
     back();
     renderCollection();
     $(".collection-results-row").scrollIntoView({ block: "start" });
-    const target = grid.querySelector<HTMLElement>("[data-collection]") ?? $("#clear-collection-filters");
-    target.focus({ preventScroll: true });
+    focusFirstCollectionResult(grid, $("#clear-collection-filters"));
   };
   count();
 }
@@ -7028,7 +7036,12 @@ function renderDeckBuilder(opener?: HTMLElement) {
   } else modal(
     "Build your winning eight",
     `<div id="builder-editor">${editor}</div>
-    <div class="builder-controls"><div class="collection-label"><div><h3>Card collection</h3><span>${CARDS.length} / ${CARDS.length} unlocked</span></div></div><label class="search-input">${icon("search")}<input id="card-search" placeholder="Find a card…" value="${esc(search)}" aria-label="Search cards" aria-controls="collection-grid" enterkeyhint="search" aria-keyshortcuts="Enter ArrowDown"/></label><div class="filter-row" role="group" aria-label="Card type">${["all", "troop", "spell", "building"].map((f) => `<button class="${filter === f ? "active" : ""}" data-filter="${f}" aria-pressed="${filter === f}">${f === "all" ? "All cards" : f === "troop" ? "Troops" : f === "spell" ? "Spells" : "Buildings"}</button>`).join("")}</div><div class="collection-options"><div><label for="collection-cost">Elixir cost</label><div class="match-deck-choice"><select id="collection-cost"><option value="all" ${collectionCost === "all" ? "selected" : ""}>Any elixir</option>${[
+    <div class="builder-controls"><div class="collection-label"><div><h3>Card collection</h3><span>${CARDS.length} / ${CARDS.length} unlocked</span></div></div>
+    <div class="card-search-row">
+      <label class="search-input">${icon("search")}<input id="card-search" autocomplete="off" placeholder="Find a card…" value="${esc(search)}" aria-label="Search cards" aria-controls="collection-grid" enterkeyhint="search" aria-keyshortcuts="Enter ArrowDown"/></label>
+      <button id="clear-card-search" type="button" aria-label="Clear card search" title="Clear card search" aria-controls="card-search collection-grid" hidden>${icon("x")}</button>
+    </div>
+    <div class="filter-row" role="group" aria-label="Card type">${["all", "troop", "spell", "building"].map((f) => `<button class="${filter === f ? "active" : ""}" data-filter="${f}" aria-pressed="${filter === f}">${f === "all" ? "All cards" : f === "troop" ? "Troops" : f === "spell" ? "Spells" : "Buildings"}</button>`).join("")}</div><div class="collection-options"><div><label for="collection-cost">Elixir cost</label><div class="match-deck-choice"><select id="collection-cost"><option value="all" ${collectionCost === "all" ? "selected" : ""}>Any elixir</option>${[
       ...new Set(CARDS.map((c) => c.cost)),
     ]
       .sort((a, b) => a - b)
@@ -7189,6 +7202,11 @@ function renderDeckBuilder(opener?: HTMLElement) {
   cardSearch.oninput = () => {
     search = cardSearch.value;
     renderCollection();
+  };
+  $("#clear-card-search").onclick = () => {
+    cardSearch.value = search = "";
+    renderCollection();
+    cardSearch.focus();
   };
   cardSearch.onfocus = () => {
     // WebKit's native text-field reveal can ignore the sticky footer.
@@ -7724,6 +7742,7 @@ function inspectBuilderCard(
 }
 
 function renderCollection() {
+  $("#clear-card-search").hidden = !search;
   $<HTMLButtonElement>("#clear-collection-filters").disabled =
     !search && filter === "all" && collectionCost === "all" &&
     !collectionFilters.traits.size && !collectionFilters.rarities.size;
@@ -8981,7 +9000,7 @@ function showHelp(
     : `<div class="help-steps"><div><b>1</b><span><h3>Pick your eight.</h3><p>Your deck has eight unique cards. You start with four cards. Mirror and Elixir Collector always start in the queue. Play a card to draw the next one.</p></span></div><div><b>2</b><span><h3>Make your move.</h3><p>Tap a card, then a valid position, or drag it into the arena. Deploy troops on your half. Most spells can target either side. Miner can tunnel across the river, and The Log starts on your side. Taking a Princess Tower opens that lane for deployment.</p></span></div><div><b>3</b><span><h3>Protect your kingdom.</h3><p>Troops fight automatically. Use tanks to soak up damage, ranged support to back them up, and spells to clear swarms. After deploying a Champion, tap the portrait beside the battle controls to spend elixir on its ability.</p></span></div><div><b>4</b><span><h3>Take the crown.</h3><p>Destroy more towers in three minutes. A tie adds two minutes of sudden death. If crowns are still tied, the side with the weakest surviving tower loses. Equal health means a draw. Destroying the King Tower wins instantly.</p></span></div></div>`;
   const shortcuts = replay
     ? `<div class="keyboard-help"><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> Inspect hand card</span><span><kbd>←</kbd><kbd>→</kbd> Skip ten seconds</span><span><kbd>Shift</kbd><kbd>←</kbd><kbd>→</kbd> Skip one second</span><span><kbd>Home</kbd><kbd>End</kbd> Start / end</span><span><kbd>[</kbd><kbd>]</kbd> Previous / next play</span><span><kbd>,</kbd><kbd>.</kbd> Previous / next frame · pauses</span><span><kbd>−</kbd><kbd>+</kbd> Slower / faster</span><span><kbd>M</kbd> Sound effects</span><span><kbd>?</kbd> Controls</span><span><kbd>Space</kbd> Pause / resume / restart</span><span><kbd>Esc</kbd> Close dialog / pause</span></div>`
-    : `<div class="keyboard-help"><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> Select card</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> Aim · Shift for larger steps</span><span><kbd>Enter</kbd> Deploy</span><span><kbd>Esc</kbd> Cancel / pause</span><span><kbd>M</kbd> Sound effects</span><span><kbd>?</kbd> Controls</span><span><kbd>Space</kbd> Pause</span></div>`;
+    : `<div class="keyboard-help"><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> Select card</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> Aim · Shift for larger steps</span><span><kbd>Enter</kbd> Deploy</span><span><kbd>Esc</kbd> Cancel / pause</span><span><kbd>M</kbd> Sound effects</span><span><kbd>?</kbd> Controls</span><span><kbd>Space</kbd> Pause</span>${practiceRewind ? "<span><kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>Z</kbd> Undo last practice play</span>" : ""}</div>`;
   modal(
     replay ? "Replay controls" : "Your first crown starts here.",
     `${steps}${shortcuts}${replay ? '<p class="room-note">Focus the arena to use these shortcuts. On the timeline, arrow keys step one frame without changing playback state.</p>' : ""}<button class="primary-button" id="help-done">${back ? `${esc(backLabel)} ${icon("arrow-right")}` : `Ready for the arena ${icon("swords")}`}</button>`,
@@ -9578,6 +9597,24 @@ document.addEventListener("keydown", (e) => {
   // Escape, Tab and Enter belong to the input method while it composes a word.
   // Safari reports only the key code for the press that ends a composition.
   if (e.isComposing || e.keyCode === 229) return;
+  if (
+    !e.defaultPrevented && !e.altKey && !e.shiftKey &&
+    (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" &&
+    screen === "battle" && practiceRewind && !battle.winner &&
+    graphicsAvailable && !intro.clock.blocking && !pointerDown &&
+    (!modalKey || modalKey === "pause") &&
+    !(e.target as HTMLElement).closest(
+      "input,textarea,select,[contenteditable]:not([contenteditable=false])",
+    )
+  ) {
+    e.preventDefault();
+    // Use the pause menu's normal restore path, including its live status.
+    if (!e.repeat && practiceRewind.lastPlay) {
+      if (!paused) togglePause();
+      $("#practice-undo").click();
+    }
+    return;
+  }
   if (
     !e.defaultPrevented &&
     !e.altKey &&

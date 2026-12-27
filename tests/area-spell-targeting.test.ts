@@ -144,6 +144,15 @@ describe("AI persistent area spell targets", () => {
       areaSpellTarget("freeze", "red", [wizard, { ...balloon, hp: 1 }]),
     ).toBeUndefined();
   });
+  it("waits until Mighty Miner resurfaces before spending Freeze on him", () => {
+    const miner = unit(10, "mighty-miner", 4, 20, { team: "blue", tunneling: true });
+    const push = unit(11, "pekka", 4, 21);
+    const fight = [miner, push];
+    expect(areaSpellTarget("freeze", "red", fight, [], [], 4, Infinity, undefined, undefined, 139)).toBeDefined();
+    expect(areaSpellTarget("freeze", "red", fight)).toBeUndefined();
+    delete miner.tunneling;
+    expect(areaSpellTarget("freeze", "red", fight)).toBeDefined();
+  });
   it("supports friendly swarms together and excludes harmless air counters", () => {
     const wizard = unit(10, "wizard", 4, 20, { team: "blue" });
     const minions = Array.from({ length: 3 }, (_, i) =>

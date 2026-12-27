@@ -36,7 +36,7 @@ export function logSpellTarget(
       e.hp > 0 &&
       !e.air &&
       !e.dash &&
-      !hiddenSpellTarget(e)
+      !hiddenSpellTarget(e, rulesVersion)
     ) {
       enemies.push(e);
       if (king === undefined && e.king) king = e;

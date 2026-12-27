@@ -224,6 +224,7 @@ function healthProjection(
 export function createWindupHealth(
   projectiles: readonly Projectile[],
   entities: readonly Entity[],
+  version = CURRENT_RULES,
 ) {
   const cache = new Map<string, ReturnType<typeof projectLightningDamage>>();
   const normalize = (areas: readonly AreaEffect[]) =>
@@ -331,6 +332,7 @@ export function createWindupHealth(
           return data.frames?.[step - 1].areaPositions[area] ?? data.position;
         },
         through,
+        version,
       );
       cache.set(key, forecast);
     }
@@ -371,7 +373,7 @@ export function createWindupHealth(
     const target = entities.find((e) => e.id === attacker.pendingAttack?.target);
     const windupEnd = (statuses: readonly WindupHealthFrame[]) => {
       const attempt = target
-        ? resolveWindup(attacker, target, frames, statuses, entities) : undefined;
+        ? resolveWindup(attacker, target, frames, statuses, entities, version) : undefined;
       return attempt?.releaseStep ?? attempt?.cancelledStep ?? frames.length;
     };
     let statuses = baseline;
@@ -429,7 +431,7 @@ export function createMovingLightningPlan(
   boosted = false,
 ) {
   const context = areas.some((a) => a.card === "tornado" && a.remaining > 0)
-    ? createWindupHealth(projectiles, entities)
+    ? createWindupHealth(projectiles, entities, version)
     : undefined;
   return createLightningPlan(
     team,

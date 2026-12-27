@@ -53,7 +53,7 @@ export function createLightningFollowup(
   );
   const cache = new Map<string, Map<number, readonly DamagePacket[]>>();
   const pull =
-    card === "tornado" ? createWindupHealth(projectiles, entities) : undefined;
+    card === "tornado" ? createWindupHealth(projectiles, entities, version) : undefined;
   const moving =
     !!pull || areas.some((a) => a.card === "tornado" && a.remaining > 0);
   const launches = card !== "poison" && card !== "freeze" && !pull;
